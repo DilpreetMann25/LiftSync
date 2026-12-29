@@ -78,6 +78,7 @@ export function Button({
   size = "md",
   className = "",
   loading = false,
+  disabled = false,
   ...rest
 }) {
   const variants = {
@@ -97,7 +98,11 @@ export function Button({
   return (
     <button
       className={`inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${variants[variant]} ${sizes[size]} ${className}`}
-      disabled={loading || rest.disabled}
+      // `disabled` is pulled out of `rest` above on purpose. Left in there,
+      // the {...rest} below would overwrite this line, and a button passed
+      // disabled={false} would stay clickable while loading -- a double
+      // click on "Save workout" saved it twice.
+      disabled={loading || disabled}
       {...rest}
     >
       {loading && <Spinner size={14} />}
@@ -130,12 +135,34 @@ export function Select({ label, children, className = "", ...rest }) {
       {label && (
         <span className="mb-1.5 block text-xs font-medium text-ink-300">{label}</span>
       )}
-      <select
-        className={`w-full rounded-lg border border-ink-700 bg-ink-850 px-3 py-2 text-sm text-ink-100 focus:border-accent focus:outline-none ${className}`}
-        {...rest}
-      >
-        {children}
-      </select>
+      {/* appearance-none drops the browser's own look. Safari otherwise
+          paints a glossy grey control over these colours. It takes the
+          arrow with it, so we draw one. */}
+      <span className="relative block">
+        <select
+          className={`w-full appearance-none rounded-lg border border-ink-700 bg-ink-850 py-2 pl-3 pr-9 text-sm text-ink-100 focus:border-accent focus:outline-none ${className}`}
+          {...rest}
+        >
+          {children}
+        </select>
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          aria-hidden="true"
+          // Clicks pass through to the select underneath.
+          className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-ink-400"
+        >
+          <path
+            d="m6 9 6 6 6-6"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </span>
     </label>
   );
 }

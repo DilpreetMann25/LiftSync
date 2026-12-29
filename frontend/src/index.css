@@ -39,6 +39,12 @@ body,
   height: 100%;
 }
 
+/* Tells the browser to draw its own controls for a dark page. Without it
+   the calendar icon in a date field is black on near-black. */
+html {
+  color-scheme: dark;
+}
+
 body {
   background-color: var(--color-ink-950);
   color: var(--color-ink-100);
