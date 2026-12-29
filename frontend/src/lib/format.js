@@ -58,7 +58,9 @@ export function relativeDays(iso) {
   const midnight = new Date();
   midnight.setHours(0, 0, 0, 0);
   const days = Math.round((midnight - new Date(`${iso}T00:00:00`)) / 86400000);
-  if (days === 0) return "today";
+  // Below zero happens too: a date set by the server, which runs on UTC,
+  // can already be tomorrow for someone in Vancouver.
+  if (days <= 0) return "today";
   if (days === 1) return "yesterday";
   if (days < 7) return `${days} days ago`;
   if (days < 14) return "last week";

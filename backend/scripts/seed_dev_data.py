@@ -200,8 +200,11 @@ def main() -> None:
                 "Run `alembic upgrade head` first."
             )
 
-        # 8 weeks ending today, starting on a Monday.
-        end = date.today()
+        # 8 weeks ending yesterday, starting on a Monday. Not today: the
+        # server runs on UTC, where "today" is already tomorrow for part of
+        # every evening in Vancouver, and the demo would show a workout from
+        # the future.
+        end = date.today() - timedelta(days=1)
         start = end - timedelta(days=WEEKS * 7 - 1)
         start -= timedelta(days=start.weekday())
 

@@ -8,10 +8,10 @@
 
 import {
   Area,
-  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
+  ComposedChart,
   Line,
   LineChart,
   ResponsiveContainer,
@@ -61,7 +61,9 @@ function DarkTooltip({ active, payload, label, formatter }) {
 export function ProgressionChart({ data, unit, height = 260 }) {
   return (
     <ResponsiveContainer width="100%" height={height}>
-      <AreaChart data={data} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
+      {/* ComposedChart, because AreaChart draws only areas: it silently
+          ignores the <Line> below. */}
+      <ComposedChart data={data} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
         <defs>
           <linearGradient id="e1rmFill" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#4ade80" stopOpacity={0.28} />
@@ -98,7 +100,7 @@ export function ProgressionChart({ data, unit, height = 260 }) {
           strokeDasharray="4 4"
           dot={false}
         />
-      </AreaChart>
+      </ComposedChart>
     </ResponsiveContainer>
   );
 }
@@ -107,7 +109,7 @@ export function ProgressionChart({ data, unit, height = 260 }) {
 export function TrendChart({ data, name, format, height = 260 }) {
   return (
     <ResponsiveContainer width="100%" height={height}>
-      <LineChart data={data} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
+      <LineChart data={data} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
         <CartesianGrid stroke="#232830" vertical={false} />
         <XAxis dataKey="label" {...AXIS} />
         <YAxis {...AXIS} domain={["auto", "auto"]} allowDecimals={false} width={44} />
@@ -129,7 +131,7 @@ export function TrendChart({ data, name, format, height = 260 }) {
 export function VolumeBarChart({ data, height = 240, formatter }) {
   return (
     <ResponsiveContainer width="100%" height={height}>
-      <BarChart data={data} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
+      <BarChart data={data} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
         <CartesianGrid stroke="#232830" vertical={false} />
         <XAxis dataKey="label" {...AXIS} />
         {/* Weekly volume runs to five digits, which overflows a narrow
