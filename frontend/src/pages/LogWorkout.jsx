@@ -8,11 +8,12 @@
  * total updates as you type.
  */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { useApi } from "../lib/useApi";
-import { volume } from "../lib/format";
+import { useUnits } from "../lib/units";
+import { todayISO, volume } from "../lib/format";
 import {
   Badge,
   Button,
@@ -25,12 +26,12 @@ import {
   Skeleton,
 } from "../components/ui";
 
-const today = () => new Date().toISOString().slice(0, 10);
-
 const emptySet = (previous) => ({
   // Carry the last set forward: straight sets are the common case, so
   // repeating them should take zero taps.
-  weight_kg: previous?.weight_kg ?? "",
+  // In whatever unit is on screen; converted to kg on save.
+  weight: previous?.weight ?? "",
+  exactKg: previous?.exactKg ?? null,
   reps: previous?.reps ?? "",
   rpe: "",
   is_warmup: false,
@@ -40,12 +41,36 @@ export default function LogWorkout() {
   const navigate = useNavigate();
   const exercises = useApi(() => api.exercises(), []);
 
-  const [performedOn, setPerformedOn] = useState(today());
+  const [performedOn, setPerformedOn] = useState(todayISO());
   const [notes, setNotes] = useState("");
   const [blocks, setBlocks] = useState([]);
   const [picker, setPicker] = useState("");
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
+
+  // Switching units mid-session has to convert what is already typed.
+  // Otherwise 60 kg would quietly become 60 lb. The unrounded value is
+  // kept in exactKg, because the box shows one decimal: without it, 135 lb
+  // switched to kg and back came out as 134.9.
+  const units = useUnits();
+  const typedIn = useRef(units);
+  useEffect(() => {
+    const before = typedIn.current;
+    if (before.unit === units.unit) return;
+    typedIn.current = units;
+
+    const convert = (set) => {
+      if (set.weight === "") return set;
+      const exactKg = set.exactKg ?? before.toKg(set.weight);
+      return { ...set, exactKg, weight: String(Number(units.fromKg(exactKg).toFixed(1))) };
+    };
+    setBlocks((prev) =>
+      prev.map((block) => ({
+        ...block,
+        sets: block.sets.map(convert),
+      }))
+    );
+  }, [units]);
 
   function addExercise(id) {
     const exercise = exercises.data?.find((e) => String(e.id) === String(id));
@@ -70,7 +95,10 @@ export default function LogWorkout() {
           : {
               ...block,
               sets: block.sets.map((set, i) =>
-                i === index ? { ...set, [field]: value } : set
+                i === index
+                  ? // Typing a new weight replaces the remembered exact one.
+                    { ...set, [field]: value, ...(field === "weight" && { exactKg: null }) }
+                  : set
               ),
             }
       )
@@ -107,7 +135,7 @@ export default function LogWorkout() {
             (blockSum, set) =>
               set.is_warmup
                 ? blockSum
-                : blockSum + (Number(set.weight_kg) || 0) * (Number(set.reps) || 0),
+                : blockSum + (Number(set.weight) || 0) * (Number(set.reps) || 0),
             0
           ),
         0
@@ -133,9 +161,9 @@ export default function LogWorkout() {
         .map((block) => ({
           exercise_id: block.exercise.id,
           sets: block.sets
-            .filter((set) => Number(set.weight_kg) >= 0 && Number(set.reps) > 0)
+            .filter((set) => Number(set.weight) >= 0 && Number(set.reps) > 0)
             .map((set) => ({
-              weight_kg: Number(set.weight_kg),
+              weight_kg: set.exactKg ?? units.toKg(set.weight),
               reps: Number(set.reps),
               rpe: set.rpe ? Number(set.rpe) : null,
               is_warmup: set.is_warmup,
@@ -172,7 +200,7 @@ export default function LogWorkout() {
                 Volume
               </div>
               <div className="tnum text-lg font-semibold text-accent">
-                {volume(totalVolume)} kg
+                {volume(totalVolume)} {units.unit}
               </div>
             </div>
             <Button size="lg" onClick={save} loading={saving} disabled={!workingSets}>
@@ -189,7 +217,7 @@ export default function LogWorkout() {
             type="date"
             value={performedOn}
             onChange={(e) => setPerformedOn(e.target.value)}
-            max={today()}
+            max={todayISO()}
           />
           <Input
             label="Notes"
@@ -235,7 +263,7 @@ export default function LogWorkout() {
             <div className="px-5 py-4">
               <div className="mb-2 hidden grid-cols-[2rem_1fr_1fr_1fr_auto_2rem] gap-3 text-[11px] uppercase tracking-widest text-ink-400 sm:grid">
                 <span>Set</span>
-                <span>Weight (kg)</span>
+                <span>Weight ({units.unit})</span>
                 <span>Reps</span>
                 <span>RPE</span>
                 <span>Warmup</span>
@@ -254,11 +282,11 @@ export default function LogWorkout() {
                       type="number"
                       inputMode="decimal"
                       step="0.5"
-                      value={set.weight_kg}
+                      value={set.weight}
                       onChange={(e) =>
-                        updateSet(block.key, index, "weight_kg", e.target.value)
+                        updateSet(block.key, index, "weight", e.target.value)
                       }
-                      placeholder="60"
+                      placeholder={units.unit === "lb" ? "135" : "60"}
                       className="tnum rounded-lg border border-ink-700 bg-ink-850 px-3 py-2 text-sm focus:border-accent focus:outline-none"
                     />
 
@@ -370,7 +398,9 @@ export default function LogWorkout() {
           <div className="text-sm text-ink-400">
             <span className="tnum font-medium text-ink-100">{workingSets}</span> working
             sets ·{" "}
-            <span className="tnum font-medium text-accent">{volume(totalVolume)} kg</span>{" "}
+            <span className="tnum font-medium text-accent">
+              {volume(totalVolume)} {units.unit}
+            </span>{" "}
             total
           </div>
           <Button size="lg" onClick={save} loading={saving}>

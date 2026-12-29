@@ -4,8 +4,9 @@ import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { useApi } from "../lib/useApi";
+import { useUnits } from "../lib/units";
 import { useAuth } from "../context/AuthContext";
-import { fullDate, kg, muscleLabel, relativeDays, shortDate, volume } from "../lib/format";
+import { fullDate, muscleLabel, relativeDays, shortDate, volume } from "../lib/format";
 import { VolumeBarChart } from "../components/charts";
 import {
   Badge,
@@ -21,6 +22,7 @@ import {
 
 export default function Dashboard() {
   const { user } = useAuth();
+  const units = useUnits();
 
   const plateaus = useApi(() => api.plateaus(3), []);
   const workouts = useApi(() => api.workouts(10), []);
@@ -43,8 +45,11 @@ export default function Dashboard() {
 
     return [...byWeek.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([week, value]) => ({ label: shortDate(week), value: Math.round(value) }));
-  }, [muscleVolume.data]);
+      .map(([week, value]) => ({
+        label: shortDate(week),
+        value: Math.round(units.fromKg(value)),
+      }));
+  }, [muscleVolume.data, units]);
 
   const topMuscles = useMemo(() => {
     if (!muscleVolume.data?.length) return [];
@@ -87,8 +92,8 @@ export default function Dashboard() {
         <Card>
           <Stat
             label="Volume"
-            value={workouts.loading ? "—" : volume(totalVolume)}
-            unit="kg"
+            value={workouts.loading ? "—" : volume(units.fromKg(totalVolume))}
+            unit={units.unit}
           />
         </Card>
         <Card>
@@ -153,7 +158,7 @@ export default function Dashboard() {
                     <Badge>{p.category}</Badge>
                   </div>
                   <p className="mt-1 text-xs text-ink-400">
-                    Best {kg(p.best_e1rm)} e1RM on {fullDate(p.best_achieved_on)} ·{" "}
+                    Best {units.weight(p.best_e1rm)} e1RM on {fullDate(p.best_achieved_on)} ·{" "}
                     {p.recent_sessions} sessions since · judged on a{" "}
                     {p.stall_weeks_applied}-week window
                   </p>
@@ -186,7 +191,7 @@ export default function Dashboard() {
           ) : muscleVolume.error ? (
             <ErrorState error={muscleVolume.error} onRetry={muscleVolume.refresh} />
           ) : weeklyTotals.length ? (
-            <VolumeBarChart data={weeklyTotals} formatter={(v) => `${volume(v)} kg`} />
+            <VolumeBarChart data={weeklyTotals} formatter={(v) => `${volume(v)} ${units.unit}`} />
           ) : (
             <EmptyState
               title="No volume yet"
@@ -210,7 +215,7 @@ export default function Dashboard() {
                     <div className="mb-1 flex items-baseline justify-between text-xs">
                       <span className="text-ink-300">{muscleLabel(row.muscle_group)}</span>
                       <span className="tnum text-ink-400">
-                        {volume(row.weighted_volume)} kg
+                        {units.volume(row.weighted_volume)}
                       </span>
                     </div>
                     <div className="h-1.5 overflow-hidden rounded-full bg-ink-800">
@@ -272,7 +277,7 @@ export default function Dashboard() {
                     <td className="tnum px-5 py-3 text-ink-300">{w.exercise_count}</td>
                     <td className="tnum px-5 py-3 text-ink-300">{w.set_count}</td>
                     <td className="tnum px-5 py-3 text-right font-medium text-ink-100">
-                      {volume(w.total_volume_kg)} kg
+                      {units.volume(w.total_volume_kg)}
                     </td>
                   </tr>
                 ))}

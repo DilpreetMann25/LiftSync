@@ -85,7 +85,19 @@ async function request(path, { method = "GET", body, form, auth = true } = {}) {
   if (response.status === 204) return null;
 
   const text = await response.text();
-  const data = text ? JSON.parse(text) : null;
+  let data = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      // Nginx answers a timeout or a restart with an HTML page. Parsing
+      // that blindly would show the user "Unexpected token '<'" instead
+      // of the status code, which is the useful part.
+      if (response.ok) {
+        throw new ApiError(response.status, "The server sent an unreadable reply.");
+      }
+    }
+  }
 
   if (!response.ok) {
     // An expired or invalid token means the session is over. Clearing
@@ -112,6 +124,9 @@ export const api = {
 
   me: () => request("/api/v1/auth/me"),
 
+  updateMe: (changes) =>
+    request("/api/v1/auth/me", { method: "PATCH", body: changes }),
+
   exercises: () => request("/api/v1/exercises"),
 
   workouts: (limit = 30) => request(`/api/v1/workouts?limit=${limit}`),
@@ -137,4 +152,18 @@ export const api = {
 
   askCoach: (question) =>
     request("/api/v1/coach/ask", { method: "POST", body: { question } }),
+
+  hevyStatus: () => request("/api/v1/integrations/hevy"),
+
+  connectHevy: (apiKey) =>
+    request("/api/v1/integrations/hevy", { method: "PUT", body: { api_key: apiKey } }),
+
+  syncHevy: () => request("/api/v1/integrations/hevy/sync", { method: "POST" }),
+
+  hevyReview: () => request("/api/v1/integrations/hevy/review"),
+
+  disconnectHevy: (deleteImported = false) =>
+    request(`/api/v1/integrations/hevy?delete_imported=${deleteImported}`, {
+      method: "DELETE",
+    }),
 };

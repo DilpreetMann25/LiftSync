@@ -54,13 +54,20 @@ export function AuthProvider({ children }) {
     [login]
   );
 
+  /** Save profile settings, and keep the copy every screen reads in step. */
+  const updateProfile = useCallback(async (changes) => {
+    const profile = await api.updateMe(changes);
+    setUser(profile);
+    return profile;
+  }, []);
+
   const logout = useCallback(() => {
     tokenStore.clear();
     setUser(null);
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, register, logout, updateProfile }}>
       {children}
     </AuthContext.Provider>
   );

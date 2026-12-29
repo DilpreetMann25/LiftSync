@@ -8,6 +8,7 @@ import Dashboard from "./pages/Dashboard";
 import Progress from "./pages/Progress";
 import LogWorkout from "./pages/LogWorkout";
 import Coach from "./pages/Coach";
+import Hevy from "./pages/Hevy";
 import { Spinner } from "./components/ui";
 
 function Gate() {
@@ -33,6 +34,7 @@ function Gate() {
         <Route path="/progress" element={<Progress />} />
         <Route path="/log" element={<LogWorkout />} />
         <Route path="/coach" element={<Coach />} />
+        <Route path="/hevy" element={<Hevy />} />
         {/* Anything unrecognised goes home rather than showing a blank
             page -- a 404 inside an app the user is already signed into
             is almost always a stale link. */}

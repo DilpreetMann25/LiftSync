@@ -1,16 +1,24 @@
 /** Small formatting helpers, kept together so output stays consistent. */
 
-export function kg(value, decimals = 1) {
-  if (value === null || value === undefined) return "—";
-  return `${Number(value).toFixed(decimals)} kg`;
-}
-
 /** Volume runs to five digits, so 12400 reads better as 12.4k. */
 export function volume(value) {
   if (value === null || value === undefined) return "—";
   const n = Number(value);
   if (n >= 10000) return `${(n / 1000).toFixed(1)}k`;
   return n.toFixed(0);
+}
+
+/**
+ * Today as YYYY-MM-DD in the user's own time zone.
+ *
+ * Not toISOString(), which converts to UTC first: from late afternoon in
+ * Vancouver that is already tomorrow.
+ */
+export function todayISO() {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
 }
 
 export function shortDate(iso) {
@@ -31,11 +39,25 @@ export function fullDate(iso) {
   });
 }
 
+/** For full timestamps. The helpers above take a bare date instead. */
+export function dateTime(iso) {
+  if (!iso) return "—";
+  return new Date(iso).toLocaleString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
 export function relativeDays(iso) {
   if (!iso) return "—";
-  const days = Math.round(
-    (Date.now() - new Date(`${iso}T00:00:00`).getTime()) / 86400000
-  );
+  // Midnight to midnight. Measuring from the current time would round up
+  // after noon, and this morning's workout would read "yesterday".
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  const days = Math.round((midnight - new Date(`${iso}T00:00:00`)) / 86400000);
   if (days === 0) return "today";
   if (days === 1) return "yesterday";
   if (days < 7) return `${days} days ago`;

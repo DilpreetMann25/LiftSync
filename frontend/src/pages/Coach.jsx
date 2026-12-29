@@ -13,6 +13,7 @@
 
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
+import { useUnits } from "../lib/units";
 import {
   Badge,
   Button,
@@ -23,8 +24,8 @@ import {
   Spinner,
 } from "../components/ui";
 
-const SUGGESTIONS = [
-  "I'm plateauing on my overhead press at 60kg. What should I do?",
+const suggestionsFor = (unit) => [
+  `I'm plateauing on my overhead press at ${unit === "lb" ? "135 lb" : "60 kg"}. What should I do?`,
   "Is my shoulder volume too low, or is recovery the problem?",
   "My bench is climbing but my squat has stalled. Why?",
   "Am I eating enough to keep making progress?",
@@ -49,6 +50,7 @@ const STAGES = [
 ];
 
 export default function Coach() {
+  const units = useUnits();
   const [question, setQuestion] = useState("");
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
@@ -114,7 +116,7 @@ export default function Coach() {
               Try asking
             </div>
             <div className="flex flex-wrap gap-2">
-              {SUGGESTIONS.map((s) => (
+              {suggestionsFor(units.unit).map((s) => (
                 <button
                   key={s}
                   onClick={() => ask(s)}

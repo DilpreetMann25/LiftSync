@@ -4,8 +4,10 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { useApi } from "../lib/useApi";
-import { delta, fullDate, kg, shortDate, volume } from "../lib/format";
+import { useUnits } from "../lib/units";
+import { delta, fullDate, shortDate, volume } from "../lib/format";
 import { ProgressionChart } from "../components/charts";
+import UnloadedProgress, { liftKind } from "../components/UnloadedProgress";
 import {
   Badge,
   Card,
@@ -55,19 +57,34 @@ export default function Progress() {
 
   const selected = exercises.data?.find((e) => String(e.id) === String(exerciseId));
 
-  const chartData = useMemo(
+  // Convert once, here. Everything below reads `points`, so no chart,
+  // card or table cell has to remember which unit it is holding.
+  const units = useUnits();
+  const points = useMemo(
     () =>
       (progression.data || []).map((point) => ({
         ...point,
-        label: shortDate(point.performed_on),
+        e1rm: units.fromKg(point.e1rm),
+        rolling_e1rm: units.fromKg(point.rolling_e1rm),
+        change_from_previous: units.fromKg(point.change_from_previous),
+        best_e1rm_to_date: units.fromKg(point.best_e1rm_to_date),
+        session_volume: units.fromKg(point.session_volume),
+        top_weight: units.fromKg(point.top_weight),
+        assistance: units.fromKg(point.assistance),
       })),
-    [progression.data]
+    [progression.data, units]
+  );
+
+  const kind = liftKind(points);
+
+  const chartData = useMemo(
+    () => points.map((point) => ({ ...point, label: shortDate(point.performed_on) })),
+    [points]
   );
 
   const summary = useMemo(() => {
-    if (!progression.data?.length) return null;
+    if (!points.length) return null;
 
-    const points = progression.data;
     const first = points[0];
     const last = points[points.length - 1];
     const best = points.reduce((a, b) => (b.e1rm > a.e1rm ? b : a));
@@ -82,13 +99,17 @@ export default function Progress() {
       bestOn: best.performed_on,
       sessions: points.length,
     };
-  }, [progression.data]);
+  }, [points]);
 
   return (
     <div className="animate-fade-up">
       <PageHeader
         title="Progress"
-        description="Estimated 1RM per session, smoothed against week-to-week noise."
+        description={
+          kind === "loaded"
+            ? "Estimated 1RM per session, smoothed against week-to-week noise."
+            : "No weight to estimate a 1RM from, so this tracks what does move."
+        }
       />
 
       <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:max-w-xl">
@@ -137,18 +158,26 @@ export default function Progress() {
             <ErrorState error={progression.error} onRetry={progression.refresh} />
           )}
         </Card>
+      ) : kind !== "loaded" ? (
+        <UnloadedProgress
+          points={points}
+          kind={kind}
+          exercise={selected}
+          weeks={weeks}
+          weightUnit={units.unit}
+        />
       ) : (
         <>
           {summary && (
             <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
               <Card>
-                <Stat label="Current e1RM" value={summary.current.toFixed(1)} unit="kg" />
+                <Stat label="Current e1RM" value={summary.current.toFixed(1)} unit={units.unit} />
               </Card>
               <Card>
                 <Stat
                   label="Change"
                   value={delta(summary.change)}
-                  unit="kg"
+                  unit={units.unit}
                   tone={summary.change > 0 ? "accent" : summary.change < 0 ? "danger" : "default"}
                   delta={`${delta(summary.percent, "%")} over ${weeks} weeks`}
                 />
@@ -157,7 +186,7 @@ export default function Progress() {
                 <Stat
                   label="Best"
                   value={summary.best.toFixed(1)}
-                  unit="kg"
+                  unit={units.unit}
                   delta={fullDate(summary.bestOn)}
                 />
               </Card>
@@ -174,7 +203,7 @@ export default function Progress() {
               action={selected && <Badge>{selected.category}</Badge>}
             />
             {chartData.length ? (
-              <ProgressionChart data={chartData} height={300} />
+              <ProgressionChart data={chartData} unit={units.unit} height={300} />
             ) : (
               <EmptyState title="No sessions in this window" />
             )}
@@ -185,7 +214,7 @@ export default function Progress() {
               <CardHeader title="Session detail" subtitle="Working sets only" />
             </div>
 
-            {progression.data?.length ? (
+            {points.length ? (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
@@ -198,7 +227,7 @@ export default function Progress() {
                     </tr>
                   </thead>
                   <tbody>
-                    {[...progression.data].reverse().map((point) => {
+                    {[...points].reverse().map((point) => {
                       const isPR = point.e1rm >= point.best_e1rm_to_date;
                       return (
                         <tr
@@ -215,7 +244,7 @@ export default function Progress() {
                             </span>
                           </td>
                           <td className="tnum px-5 py-3 text-right text-ink-300">
-                            {kg(point.top_weight)}
+                            {point.top_weight.toFixed(1)} {units.unit}
                           </td>
                           <td className="tnum px-5 py-3 text-right font-medium text-ink-100">
                             {point.e1rm.toFixed(1)}

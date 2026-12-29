@@ -9,6 +9,7 @@ const NAV = [
   { to: "/progress", label: "Progress", icon: IconChart },
   { to: "/log", label: "Log workout", icon: IconPlus },
   { to: "/coach", label: "AI Coach", icon: IconSpark },
+  { to: "/hevy", label: "Hevy sync", icon: IconSync },
 ];
 
 export default function Layout() {
@@ -73,6 +74,7 @@ export default function Layout() {
               <div className="truncate text-[11px] text-ink-400">{user?.email}</div>
             </div>
           </div>
+          <UnitSwitch />
           <button
             onClick={logout}
             className="mt-1 w-full rounded-lg px-3 py-2 text-left text-xs text-ink-400 transition-colors hover:bg-ink-850 hover:text-ink-200"
@@ -108,6 +110,61 @@ export default function Layout() {
           </div>
         </main>
       </div>
+    </div>
+  );
+}
+
+const UNITS = [
+  { value: "metric", label: "kg" },
+  { value: "imperial", label: "lb" },
+];
+
+/** Saved to the account, so it follows you to your phone. */
+function UnitSwitch() {
+  const { user, updateProfile } = useAuth();
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function choose(units) {
+    if (units === user.units) return;
+    setSaving(true);
+    setFailed(false);
+    try {
+      await updateProfile({ units });
+    } catch {
+      setFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="px-3 py-2">
+      <div className="flex items-center justify-between">
+        <span className="text-xs text-ink-400">Weights in</span>
+        <div className="flex rounded-lg bg-ink-800 p-0.5" role="group" aria-label="Weight units">
+          {UNITS.map(({ value, label }) => (
+            <button
+              key={value}
+              onClick={() => choose(value)}
+              disabled={saving}
+              aria-pressed={user?.units === value}
+              className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                user?.units === value
+                  ? "bg-ink-600 text-ink-100"
+                  : "text-ink-400 hover:text-ink-200"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {failed && (
+        <p className="mt-1.5 text-[11px] text-danger" role="alert">
+          Couldn't save that. Try again.
+        </p>
+      )}
     </div>
   );
 }
@@ -159,6 +216,20 @@ function IconSpark() {
         d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3ZM18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9L18 15Z"
         stroke="currentColor"
         strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function IconSync() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M20 11a8 8 0 0 0-14.3-4M4 4v4h4M4 13a8 8 0 0 0 14.3 4M20 20v-4h-4"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
         strokeLinejoin="round"
       />
     </svg>

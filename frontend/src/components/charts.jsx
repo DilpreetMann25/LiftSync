@@ -13,6 +13,7 @@ import {
   BarChart,
   CartesianGrid,
   Line,
+  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -57,7 +58,7 @@ function DarkTooltip({ active, payload, label, formatter }) {
   );
 }
 
-export function ProgressionChart({ data, height = 260 }) {
+export function ProgressionChart({ data, unit, height = 260 }) {
   return (
     <ResponsiveContainer width="100%" height={height}>
       <AreaChart data={data} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
@@ -74,7 +75,7 @@ export function ProgressionChart({ data, height = 260 }) {
             in small increments, and a zero baseline would flatten a
             real 10% gain into a visually straight line. */}
         <YAxis {...AXIS} domain={["auto", "auto"]} width={44} />
-        <Tooltip content={<DarkTooltip formatter={(v) => `${v} kg`} />} />
+        <Tooltip content={<DarkTooltip formatter={(v) => `${v.toFixed(1)} ${unit}`} />} />
 
         <Area
           type="monotone"
@@ -98,6 +99,29 @@ export function ProgressionChart({ data, height = 260 }) {
           dot={false}
         />
       </AreaChart>
+    </ResponsiveContainer>
+  );
+}
+
+/** One plain line, reading each row's `value`. For reps or assistance. */
+export function TrendChart({ data, name, format, height = 260 }) {
+  return (
+    <ResponsiveContainer width="100%" height={height}>
+      <LineChart data={data} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
+        <CartesianGrid stroke="#232830" vertical={false} />
+        <XAxis dataKey="label" {...AXIS} />
+        <YAxis {...AXIS} domain={["auto", "auto"]} allowDecimals={false} width={44} />
+        <Tooltip content={<DarkTooltip formatter={format} />} />
+        <Line
+          type="monotone"
+          dataKey="value"
+          name={name}
+          stroke="#4ade80"
+          strokeWidth={2}
+          dot={{ r: 2.5, fill: "#4ade80", strokeWidth: 0 }}
+          activeDot={{ r: 4 }}
+        />
+      </LineChart>
     </ResponsiveContainer>
   );
 }
