@@ -128,6 +128,21 @@ def test_agent_runs_the_tool_the_model_asks_for(
     assert response.json()["tools_used"] == ["detect_plateaus"]
 
 
+@pytest.mark.parametrize("units, expects_pounds", [("metric", False), ("imperial", True)])
+def test_coach_is_told_which_units_to_write_in(
+    client: TestClient, auth_headers: dict, use_fake_provider, units: str, expects_pounds: bool
+) -> None:
+    """Every call, not just the first: the programme is written by the last."""
+    client.patch("/api/v1/auth/me", json={"units": units}, headers=auth_headers)
+    fake = use_fake_provider([LLMResponse(text="Seen enough.")], VALID_PROGRAM)
+
+    ask(client, auth_headers)
+
+    assert len(fake.calls) == 2
+    for call in fake.calls:
+        assert ("works in pounds" in call["system_prompt"]) is expects_pounds
+
+
 def test_agent_runs_several_tools_across_turns(
     client: TestClient, auth_headers: dict, use_fake_provider
 ) -> None:

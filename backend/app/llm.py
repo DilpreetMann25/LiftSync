@@ -291,7 +291,11 @@ class FakeProvider:
         previous_interaction_id: str | None = None,
     ) -> LLMResponse:
         self.calls.append(
-            {"input": user_input, "tools": [t.name for t in tools]}
+            {
+                "system_prompt": system_prompt,
+                "input": user_input,
+                "tools": [t.name for t in tools],
+            }
         )
         if self._responses:
             return self._responses.pop(0)
@@ -303,7 +307,7 @@ class FakeProvider:
         prompt: str,
         json_schema: dict[str, Any],
     ) -> tuple[dict[str, Any], int, int]:
-        self.calls.append({"structured_prompt": prompt})
+        self.calls.append({"system_prompt": system_prompt, "structured_prompt": prompt})
         return self._structured_result, 0, 0
 
 

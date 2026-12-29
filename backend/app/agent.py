@@ -81,6 +81,21 @@ When you have enough information, stop calling tools and briefly state \
 your conclusion.
 """
 
+# Added only for lifters who chose pounds. The tools always return
+# kilograms -- one unit in the data means nothing to mix up -- and the
+# conversion happens where the lifter reads it.
+POUNDS_PROMPT = """
+UNITS
+- This lifter works in pounds. Every weight your tools return is in \
+kilograms, so convert it before you write it (1 kg = 2.2046 lb).
+- Write every weight in pounds, followed by "lb". Never show kilograms.
+- Round weights you prescribe to the nearest 5 lb.
+"""
+
+
+def system_prompt_for(units: str) -> str:
+    return SYSTEM_PROMPT + POUNDS_PROMPT if units == "imperial" else SYSTEM_PROMPT
+
 
 # ===================================================================
 # Tool definitions
@@ -115,7 +130,10 @@ TOOL_SPECS: list[ToolSpec] = [
             "Session-by-session strength history for one exercise: estimated "
             "1RM, a 3-session rolling average, change since the previous "
             "session, and volume. Use this to see HOW a lift has been moving, "
-            "not just whether it is stalled."
+            "not just whether it is stalled. Bodyweight and assisted lifts have "
+            "no weight, so their estimated 1RM is always 0: judge them by "
+            "top_reps, and by assistance, which is help from the machine in kg "
+            "(lower means stronger)."
         ),
         parameters={
             "type": "object",
@@ -299,7 +317,12 @@ def run_coach(
     transcript: list[dict[str, Any]] = []
     input_tokens = output_tokens = 0
 
-    response = provider.generate(SYSTEM_PROMPT, question, TOOL_SPECS)
+    units = conn.execute(
+        text("SELECT units::text FROM users WHERE id = :user_id;"), {"user_id": user_id}
+    ).scalar_one()
+    system_prompt = system_prompt_for(units)
+
+    response = provider.generate(system_prompt, question, TOOL_SPECS)
     input_tokens += response.input_tokens
     output_tokens += response.output_tokens
 
@@ -339,7 +362,7 @@ def run_coach(
             )
 
         response = provider.generate(
-            SYSTEM_PROMPT,
+            system_prompt,
             results,
             TOOL_SPECS,
             previous_interaction_id=response.interaction_id,
@@ -359,7 +382,7 @@ def run_coach(
 
     schema = CoachProgram.model_json_schema()
     raw, structured_in, structured_out = provider.generate_structured(
-        SYSTEM_PROMPT, program_prompt, schema
+        system_prompt, program_prompt, schema
     )
     input_tokens += structured_in
     output_tokens += structured_out
