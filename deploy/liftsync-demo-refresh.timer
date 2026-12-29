@@ -1,0 +1,19 @@
+# When to run liftsync-demo-refresh.service. A systemd timer is cron with
+# better manners: it logs to journalctl, and it can catch up on a run that
+# was missed.
+#
+# Installed to /etc/systemd/system/ by deploy.sh.
+#   next run:  systemctl list-timers liftsync-demo-refresh
+
+[Unit]
+Description=Weekly LiftSync demo refresh
+
+[Timer]
+# Mondays, 11:00 UTC: early morning in Vancouver, when nobody is likely to
+# be in the demo. A refresh signs out anyone using it.
+OnCalendar=Mon *-*-* 11:00:00 UTC
+# If the server was off at that moment, run when it comes back.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

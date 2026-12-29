@@ -31,11 +31,18 @@ as_app() { sudo -u "$APP_USER" -H "$@"; }
 # untested commit. Run by hand, it defaults to the latest main.
 REF="${REF:-origin/$BRANCH}"
 
-log "Code: $REF"
-# reset --hard, not pull: the server's copy is disposable and must match
-# GitHub exactly. Never edit code on the server -- it will be overwritten.
-as_app git -C "$APP_DIR" fetch --quiet origin "$BRANCH"
-as_app git -C "$APP_DIR" reset --quiet --hard "$REF"
+if [ "${CODE_UPDATED:-}" != 1 ]; then
+  log "Code: $REF"
+  # reset --hard, not pull: the server's copy is disposable and must match
+  # GitHub exactly. Never edit code on the server -- it will be overwritten.
+  as_app git -C "$APP_DIR" fetch --quiet origin "$BRANCH"
+  as_app git -C "$APP_DIR" reset --quiet --hard "$REF"
+
+  # That may have replaced THIS file, but bash keeps running the copy it
+  # started with, so a change to deploy.sh would only apply one deploy
+  # late. Start again from the new copy; the flag stops it looping.
+  CODE_UPDATED=1 exec bash "$APP_DIR/deploy/deploy.sh"
+fi
 echo "At commit: $(as_app git -C "$APP_DIR" log -1 --format='%h %s')"
 
 log "Python dependencies"
@@ -67,6 +74,8 @@ rsync -a --delete "$APP_DIR/frontend/dist/" "$WEB_ROOT/"
 
 log "Service and Nginx config"
 install -m 644 "$APP_DIR/deploy/liftsync.service" /etc/systemd/system/liftsync.service
+install -m 644 "$APP_DIR/deploy/liftsync-demo-refresh.service" /etc/systemd/system/
+install -m 644 "$APP_DIR/deploy/liftsync-demo-refresh.timer" /etc/systemd/system/
 install -m 644 "$APP_DIR/deploy/nginx-locations.conf" /etc/nginx/snippets/liftsync-locations.conf
 
 # HTTPS if a certificate exists for the configured hostname, plain HTTP
@@ -84,7 +93,8 @@ else
 fi
 ln -sf /etc/nginx/sites-available/liftsync /etc/nginx/sites-enabled/liftsync
 systemctl daemon-reload
-systemctl enable --quiet liftsync
+systemctl enable --quiet liftsync liftsync-demo-refresh.timer
+systemctl restart liftsync-demo-refresh.timer   # restart, to pick up a changed schedule
 nginx -t   # refuses to continue if the Nginx config has a syntax error
 systemctl reload-or-restart nginx
 
@@ -97,6 +107,16 @@ log "Health check"
 for _ in $(seq 1 20); do
   if curl -fsS http://127.0.0.1:8000/api/v1/health >/dev/null 2>&1; then
     curl -fsS http://127.0.0.1:8000/api/v1/health; echo
+
+    log "Demo account"
+    # Never fail a deploy over demo data: the new version is already live
+    # and healthy, and the timer tries again on Monday.
+    if systemctl start liftsync-demo-refresh.service; then
+      echo "Refreshed."
+    else
+      echo "WARNING: demo refresh failed. See: journalctl -u liftsync-demo-refresh" >&2
+    fi
+
     log "Deploy complete"
     exit 0
   fi

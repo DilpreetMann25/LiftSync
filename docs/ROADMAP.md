@@ -10,7 +10,7 @@
 > 3. **Code-split the frontend bundle** (lazy-load Progress and Coach) to clear the 500 kB build warning.
 > 4. **README screenshots** of the dashboard and the coach.
 >
-> **Housekeeping:** check AWS *Billing → Credits* every couple of weeks · re-seed the demo account if the plateau card has disappeared (command in `DEPLOYMENT.md`) · **tear down in early March 2027** using the checklist in `DEPLOYMENT.md`.
+> **Housekeeping:** check AWS *Billing → Credits* every couple of weeks · **tear down in early March 2027** using the checklist in `DEPLOYMENT.md`.
 
 **Stack (locked):** React + Tailwind · Python/FastAPI · PostgreSQL · AWS (EC2 + RDS) · OpenAI or Anthropic API · GitHub Actions
 

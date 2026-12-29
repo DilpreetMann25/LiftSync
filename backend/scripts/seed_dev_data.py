@@ -3,9 +3,12 @@
     python backend/scripts/seed_dev_data.py
 
 THIS IS NOT A MIGRATION. Migrations describe things every environment
-needs (tables, muscle groups, food items). This is throwaway demo data
-that must never reach production, so it lives outside the migration
-chain and only runs when you deliberately run it.
+needs (tables, muscle groups, food items). This is throwaway demo data,
+so it lives outside the migration chain.
+
+It does run in production, for one account: the public demo. A weekly
+timer and every deploy rebuild it (deploy/liftsync-demo-refresh.*), so its
+dates stay recent and whatever visitors changed is undone.
 
 Safe to re-run: it deletes the demo user first, and ON DELETE CASCADE
 removes every workout, set, and log belonging to them.

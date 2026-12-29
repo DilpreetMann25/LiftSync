@@ -1,0 +1,35 @@
+# Rebuild the public demo account with freshly dated workouts.
+#
+# The sample data is dated relative to the day it is created. After about
+# two weeks "the last 3 weeks" holds too little training, the plateau card
+# disappears, and the demo looks broken to whoever opens it.
+#
+# Runs weekly from liftsync-demo-refresh.timer, and once per deploy.
+# Installed to /etc/systemd/system/ by deploy.sh.
+#   run now:  sudo systemctl start liftsync-demo-refresh
+#   logs:     sudo journalctl -u liftsync-demo-refresh
+
+[Unit]
+Description=LiftSync: refresh the demo account
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# oneshot: do the job and exit, rather than stay running like the API.
+Type=oneshot
+User=liftsync
+Group=liftsync
+WorkingDirectory=/opt/liftsync/app/backend
+EnvironmentFile=/etc/liftsync/liftsync.env
+
+# Deletes and recreates demo@liftsync.app in ONE transaction. If it fails
+# halfway, the old demo is still there. No other account is touched.
+ExecStart=/opt/liftsync/venv/bin/python scripts/seed_dev_data.py
+
+# Same hardening as the API (see liftsync.service).
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true

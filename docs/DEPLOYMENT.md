@@ -45,7 +45,7 @@ The database has no public IP. Its hostname resolves to a private `172.31.x.x` a
 | IAM role | `liftsync-ec2-role` | `AmazonSSMManagedInstanceCore` + inline `liftsync-read-parameters` (Get* on `/liftsync/*` only). Attached to `liftsync-api`. | ✅ verified 2026-10-06 |
 | OIDC identity provider | `token.actions.githubusercontent.com` | Lets AWS verify tokens signed by GitHub Actions | ✅ 2026-10-06 |
 | IAM role | `liftsync-github-deploy` | Trust (`StringEquals`): `repo:DilpreetMann25@195808269/LiftSync@1312326376:ref:refs/heads/main` — GitHub's sub includes immutable owner/repo IDs, so a recreated lookalike repo can't assume it. Inline `liftsync-run-deploy`: `ssm:SendCommand` on `liftsync-api` only | ✅ first auto-deploy 2026-10-06 |
-| SSM parameters | `/liftsync/*` | SecureString: `DATABASE_URL`, `JWT_SECRET_KEY`, `GEMINI_API_KEY` · String: `ENVIRONMENT`, `LLM_PROVIDER`, `AI_MODEL`, `DOMAIN` · Standard tier, `alias/aws/ssm` | ✅ created 2026-10-05 |
+| SSM parameters | `/liftsync/*` | SecureString: `DATABASE_URL`, `JWT_SECRET_KEY`, `GEMINI_API_KEY`, `FIELD_ENCRYPTION_KEY` (encrypts users' Hevy keys; changing it makes them all reconnect) · String: `ENVIRONMENT`, `LLM_PROVIDER`, `AI_MODEL`, `DOMAIN` · Standard tier, `alias/aws/ssm` | ✅ created 2026-10-05 |
 
 The RDS master password lives in the Passwords app, not in this repo. If lost, reset it via RDS → Modify.
 
@@ -67,6 +67,7 @@ Everything the server needs is scripted in [`deploy/`](../deploy):
 | `deploy.sh` | every deploy | Pull `main`, install deps, fetch secrets, migrate, build frontend, restart, health check |
 | `fetch-env.sh` | called by `deploy.sh` | Parameter Store → `/etc/liftsync/liftsync.env` (mode 640) |
 | `liftsync.service` | systemd | Runs uvicorn on 127.0.0.1:8000 as `liftsync`, restarts on crash |
+| `liftsync-demo-refresh.service` / `.timer` | systemd | Rebuilds the demo account every Monday, and once per deploy |
 | `nginx-locations.conf` | Nginx | Shared routes: React build, `/api` and `/docs` proxied to uvicorn |
 | `nginx-liftsync.conf` | Nginx | HTTP-only site, used until a certificate exists |
 | `nginx-liftsync-https.conf.template` | Nginx | HTTPS site; `deploy.sh` fills in `${DOMAIN}` and uses it once the certificate exists |
@@ -105,10 +106,12 @@ sudo certbot renew --dry-run                   # proves renewal will work
 
 Certbot only places certificates in `/etc/letsencrypt`; it never edits Nginx config, so deploys can't undo HTTPS. Renewal runs twice a day via `certbot.timer`, and the deploy hook reloads Nginx when a new certificate lands.
 
-**Refresh the demo account.** The seeded workouts are dated relative to when the script ran, so after a few weeks "the last 3 weeks" contains no training and the plateau card disappears. Re-seed from a Session Manager shell:
+**The demo account refreshes itself** every Monday at 11:00 UTC and after every deploy. The seeded workouts are dated relative to when the script ran, so without this the plateau card disappears after about two weeks. It only ever touches `demo@liftsync.app`. From a Session Manager shell:
 
 ```bash
-sudo systemd-run --quiet --wait --pipe --collect --uid=liftsync --gid=liftsync -p EnvironmentFile=/etc/liftsync/liftsync.env -p WorkingDirectory=/opt/liftsync/app/backend /opt/liftsync/venv/bin/python scripts/seed_dev_data.py
+systemctl list-timers liftsync-demo-refresh    # when it runs next
+sudo systemctl start liftsync-demo-refresh     # refresh now
+sudo journalctl -u liftsync-demo-refresh -n 20 # what happened last time
 ```
 
 **Day-to-day:**
