@@ -36,10 +36,20 @@ RestartSec=5
 # --- Hardening -------------------------------------------------------
 # Each line removes something the app never needs, so a compromised
 # app has less to work with.
-NoNewPrivileges=true      # can never gain privileges, e.g. via sudo
-PrivateTmp=true           # its own private /tmp
-ProtectSystem=full        # /usr, /boot and /etc are read-only to it
-ProtectHome=true          # /home and /root are invisible to it
+#
+# Comments go on their OWN line. systemd has no end-of-line comments: it
+# reads one as part of the value, fails to parse it, and skips the setting
+# with nothing but a warning in the log. Check after editing with:
+#   systemd-analyze verify /etc/systemd/system/liftsync.service
+
+# Can never gain privileges, e.g. via sudo.
+NoNewPrivileges=true
+# Its own private /tmp.
+PrivateTmp=true
+# /usr, /boot and /etc are read-only to it.
+ProtectSystem=full
+# /home and /root are invisible to it.
+ProtectHome=true
 ProtectKernelTunables=true
 ProtectControlGroups=true
 
