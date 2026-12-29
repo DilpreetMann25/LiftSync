@@ -1,4 +1,6 @@
-"""Registration, login, and the current-user endpoint."""
+"""Registration, login, and the current-user endpoints."""
+
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
@@ -6,8 +8,8 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
 from app.db import get_connection
-from app.dependencies import get_current_user
-from app.schemas import Token, UserIn, UserOut
+from app.dependencies import USER_COLUMNS, get_current_user
+from app.schemas import Token, UserIn, UserOut, UserUpdate
 from app.security import create_access_token, hash_password, verify_password
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
@@ -40,7 +42,7 @@ def register(payload: UserIn, conn: Connection = Depends(get_connection)) -> dic
             """
             INSERT INTO users (email, password_hash, display_name, height_cm)
             VALUES (:email, :password_hash, :display_name, :height_cm)
-            RETURNING id, email, display_name, height_cm;
+            RETURNING id, email, display_name, height_cm, timezone, units::text AS units;
             """
         ),
         {
@@ -106,3 +108,46 @@ def read_current_user(current_user: dict = Depends(get_current_user)) -> dict:
     missing, expired, or forged.
     """
     return current_user
+
+
+@router.patch("/me", response_model=UserOut)
+def update_current_user(
+    payload: UserUpdate,
+    conn: Connection = Depends(get_connection),
+    current_user: dict = Depends(get_current_user),
+) -> dict:
+    """Change your time zone or preferred units.
+
+    PATCH, not PUT: only the fields you send change. COALESCE keeps the
+    existing value for anything left out.
+    """
+    if payload.timezone is not None:
+        # Check against the real time zone database, not a regex. A typo
+        # like "America/Vancover" would otherwise be stored and then crash
+        # the next Hevy sync when it tried to convert a date.
+        try:
+            ZoneInfo(payload.timezone)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"Unknown time zone: {payload.timezone!r}. Use a name like 'America/Vancouver'.",
+            )
+
+    conn.execute(
+        text(
+            """
+            UPDATE users
+            SET timezone = COALESCE(:timezone, timezone),
+                units    = COALESCE(CAST(:units AS unit_preference), units)
+            WHERE id = :user_id;
+            """
+        ),
+        {"timezone": payload.timezone, "units": payload.units, "user_id": current_user["id"]},
+    )
+    conn.commit()
+
+    row = conn.execute(
+        text(f"SELECT {USER_COLUMNS} FROM users WHERE id = :user_id;"),
+        {"user_id": current_user["id"]},
+    ).mappings().one()
+    return dict(row)

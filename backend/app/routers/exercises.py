@@ -10,7 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
 from app.db import get_connection
-from app.dependencies import get_current_user
+from app.dependencies import get_current_user, get_optional_user
 from app.schemas import ExerciseOut, VolumePoint
 
 # prefix is prepended to every path below, so the route defined as
@@ -20,8 +20,14 @@ router = APIRouter(prefix="/api/v1/exercises", tags=["exercises"])
 
 
 @router.get("", response_model=list[ExerciseOut])
-def list_exercises(conn: Connection = Depends(get_connection)) -> list[dict]:
-    """Every global exercise, so you can find the ID you need.
+def list_exercises(
+    conn: Connection = Depends(get_connection),
+    current_user: dict | None = Depends(get_optional_user),
+) -> list[dict]:
+    """Every global exercise -- plus your own custom ones if signed in.
+
+    Custom exercises include everything a Hevy sync created. Without
+    them, imported lifts would be invisible in the Progress picker.
 
     `response_model=list[ExerciseOut]` is the new part. FastAPI now:
       1. validates every row against ExerciseOut before sending it,
@@ -39,12 +45,17 @@ def list_exercises(conn: Connection = Depends(get_connection)) -> list[dict]:
     rows = conn.execute(
         text(
             """
-            SELECT id, name, category, equipment
+            SELECT id, name, category::text AS category, equipment,
+                   created_by_user_id IS NOT NULL AS is_custom
             FROM exercises
             WHERE created_by_user_id IS NULL
+               OR created_by_user_id = :user_id
             ORDER BY name;
             """
-        )
+        ),
+        # Anonymous: user_id is NULL, and "= NULL" is never true, so
+        # only global exercises come back.
+        {"user_id": current_user["id"] if current_user else None},
     ).mappings().all()
 
     return [dict(row) for row in rows]

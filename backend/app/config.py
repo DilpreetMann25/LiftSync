@@ -42,6 +42,15 @@ AI_MODEL = os.getenv("AI_MODEL", "gemini-2.5-flash")
 # tokens and hang the request; this bounds both.
 AI_MAX_TOOL_CALLS = int(os.getenv("AI_MAX_TOOL_CALLS", "8"))
 
+# --- Integrations ----------------------------------------------
+# Encrypts third-party secrets (users' Hevy API keys) before they are
+# stored. Generate one with:
+#   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+# Optional at startup so the rest of the app runs without it; anything
+# that actually needs it fails with a clear message instead.
+FIELD_ENCRYPTION_KEY = os.getenv("FIELD_ENCRYPTION_KEY", "")
+HEVY_API_BASE_URL = os.getenv("HEVY_API_BASE_URL", "https://api.hevyapp.com")
+
 # Refuse to boot in production with the placeholder value. A check
 # like this costs nothing and prevents a genuinely catastrophic
 # deployment mistake.

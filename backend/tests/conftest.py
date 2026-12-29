@@ -52,6 +52,9 @@ os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 # Tests need a signing key but must not depend on your real one.
 os.environ["JWT_SECRET_KEY"] = "test-only-signing-key-not-a-secret"
 os.environ["ENVIRONMENT"] = "development"
+# A valid Fernet key (32 zero bytes, base64) -- fine for tests, useless
+# for anything real. Set unconditionally so tests never touch your own.
+os.environ["FIELD_ENCRYPTION_KEY"] = "A" * 43 + "="
 
 # Only NOW is it safe to import anything from app.
 import psycopg  # noqa: E402

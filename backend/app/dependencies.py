@@ -22,6 +22,21 @@ from app.security import decode_access_token
 #   2. /docs grows an "Authorize" button wired to that login URL.
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
 
+# Same, but returns None instead of a 401 when there's no token -- for
+# endpoints that work for everyone but show more to signed-in users.
+optional_oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
+
+# One definition of "the user row", shared by every lookup below.
+USER_COLUMNS = "id, email, display_name, height_cm, timezone, units::text AS units"
+
+
+def _load_user(conn: Connection, user_id: int) -> dict | None:
+    row = conn.execute(
+        text(f"SELECT {USER_COLUMNS} FROM users WHERE id = :user_id;"),
+        {"user_id": user_id},
+    ).mappings().first()
+    return dict(row) if row else None
+
 
 def get_current_user(
     token: str = Depends(oauth2_scheme),
@@ -49,18 +64,23 @@ def get_current_user(
     # account deleted five minutes ago, so we still confirm the user
     # exists. This is the database round-trip JWTs were meant to
     # avoid -- a deliberate trade of a little speed for correctness.
-    row = conn.execute(
-        text(
-            """
-            SELECT id, email, display_name, height_cm
-            FROM users
-            WHERE id = :user_id;
-            """
-        ),
-        {"user_id": user_id},
-    ).mappings().first()
-
-    if row is None:
+    user = _load_user(conn, user_id)
+    if user is None:
         raise credentials_error
 
-    return dict(row)
+    return user
+
+
+def get_optional_user(
+    token: str | None = Depends(optional_oauth2_scheme),
+    conn: Connection = Depends(get_connection),
+) -> dict | None:
+    """The signed-in user if there is a valid token, otherwise None.
+
+    A bad or expired token is treated as anonymous rather than an
+    error: the endpoints using this are readable by anyone anyway.
+    """
+    if not token:
+        return None
+    user_id = decode_access_token(token)
+    return _load_user(conn, user_id) if user_id is not None else None

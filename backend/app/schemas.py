@@ -25,7 +25,8 @@ plaintext password; UserOut must never contain a password hash. One
 shared model would make leaking it a one-line mistake.
 """
 
-from datetime import date
+from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel, EmailStr, Field
 
@@ -59,6 +60,17 @@ class UserOut(BaseModel):
     email: EmailStr
     display_name: str
     height_cm: float | None = None
+    timezone: str = "UTC"
+    units: Literal["metric", "imperial"] = "metric"
+
+
+class UserUpdate(BaseModel):
+    """Profile settings a user can change. Omitted fields are left alone."""
+
+    # An IANA zone name like "America/Vancouver"; checked against the
+    # real time zone database by the endpoint, not just by length.
+    timezone: str | None = Field(None, min_length=1, max_length=64)
+    units: Literal["metric", "imperial"] | None = None
 
 
 class Token(BaseModel):
@@ -77,6 +89,57 @@ class ExerciseOut(BaseModel):
     name: str
     category: str
     equipment: str | None = None   # nullable in the database, optional here
+    is_custom: bool = False        # created by this user (or their Hevy sync)
+
+
+# ---------------------------------------------------------------
+# Hevy integration
+# ---------------------------------------------------------------
+class HevyConnect(BaseModel):
+    """The only time an API key crosses the API -- inbound, never out."""
+
+    api_key: str = Field(..., min_length=8, max_length=200)
+
+
+class SyncRunOut(BaseModel):
+    run_id: int
+    status: Literal["running", "succeeded", "failed"]
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    workouts_created: int = 0
+    workouts_updated: int = 0
+    workouts_unchanged: int = 0
+    workouts_deleted: int = 0
+    workouts_skipped: int = 0
+    sets_skipped: int = 0
+    exercises_created: int = 0
+    error: str | None = None
+
+
+class HevyStatus(BaseModel):
+    """Connection state. Deliberately has no field that could hold the key."""
+
+    connected: bool
+    connected_at: datetime | None = None
+    last_synced_at: datetime | None = None
+    workouts_in_hevy: int | None = None
+    exercises_needing_review: int = 0
+    last_run: SyncRunOut | None = None
+
+
+class ReviewMuscle(BaseModel):
+    muscle_group: str
+    contribution: float
+
+
+class ReviewItem(BaseModel):
+    """An imported exercise whose automatic muscle mapping was a guess."""
+
+    exercise_id: int
+    exercise_name: str
+    hevy_title: str
+    category: str
+    muscles: list[ReviewMuscle]
 
 
 # ---------------------------------------------------------------
@@ -245,6 +308,11 @@ class ProgressionPoint(BaseModel):
     best_e1rm_to_date: float
     session_volume: float
     top_weight: float
+    # The useful numbers when there is no weight to estimate a 1RM from.
+    top_reps: int = Field(..., description="Most reps in one working set")
+    assistance: float = Field(
+        0, description="Least machine assistance used, in kg; lower is stronger"
+    )
 
 
 class PlateauReport(BaseModel):

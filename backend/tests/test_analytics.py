@@ -92,6 +92,20 @@ def test_progression_best_to_date_never_decreases(
     assert bests[-1] == bests[1]  # the bad session did not lower it
 
 
+def test_progression_reports_reps_for_bodyweight_lifts(
+    client: TestClient, auth_headers: dict, exercise_ids: dict
+) -> None:
+    pull_up = exercise_ids["Pull-Up"]
+    log_session(client, auth_headers, pull_up, days_ago=14, weight=0, reps=6)
+    log_session(client, auth_headers, pull_up, days_ago=7, weight=0, reps=9)
+
+    body = client.get(
+        f"/api/v1/analytics/exercises/{pull_up}/progression?weeks=4", headers=auth_headers
+    ).json()
+
+    assert [point["top_reps"] for point in body] == [6, 9]
+
+
 def test_progression_requires_authentication(
     client: TestClient, exercise_ids: dict
 ) -> None:
@@ -200,6 +214,36 @@ def test_brand_new_lift_is_not_a_plateau(
     body = client.get("/api/v1/analytics/plateaus?stall_weeks=3", headers=auth_headers).json()
 
     assert body == []
+
+
+def test_bodyweight_lifts_are_never_plateaus(
+    client: TestClient, auth_headers: dict, exercise_ids: dict
+) -> None:
+    """Found on real Hevy data: pull-ups flagged at "best 0.0 kg".
+
+    Same schedule as test_plateau_detected_when_no_new_best. With no
+    weight the e1RM is 0 every time, and that says nothing about progress.
+    """
+    pull_up = exercise_ids["Pull-Up"]
+    for days_ago in (35, 30, 25, 18, 12, 6):
+        log_session(client, auth_headers, pull_up, days_ago=days_ago, weight=0, reps=8)
+
+    body = client.get("/api/v1/analytics/plateaus?stall_weeks=3", headers=auth_headers).json()
+
+    assert body == []
+
+
+def test_weighted_pull_ups_can_still_plateau(
+    client: TestClient, auth_headers: dict, exercise_ids: dict
+) -> None:
+    """The guard skips sets with no weight, not whole exercises."""
+    pull_up = exercise_ids["Pull-Up"]
+    for days_ago in (35, 30, 25, 18, 12, 6):
+        log_session(client, auth_headers, pull_up, days_ago=days_ago, weight=10, reps=5)
+
+    body = client.get("/api/v1/analytics/plateaus?stall_weeks=3", headers=auth_headers).json()
+
+    assert [row["exercise_name"] for row in body] == ["Pull-Up"]
 
 
 def test_plateaus_are_scoped_to_the_current_user(

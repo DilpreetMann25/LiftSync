@@ -54,6 +54,9 @@ def exercise_progression(
           the best result up to and including this row. With no frame
           clause, an ORDER BY window defaults to "everything from the
           start through the current row" -- exactly a running maximum.
+
+    e1RM needs a weight, so it is always 0 for bodyweight and assisted
+    lifts. top_reps and assistance are the numbers that move for those.
     """
     rows = conn.execute(
         text(
@@ -62,7 +65,10 @@ def exercise_progression(
                 SELECT performed_on,
                        MAX({E1RM})    AS e1rm,
                        SUM(volume_kg) AS session_volume,
-                       MAX(weight_kg) AS top_weight
+                       MAX(weight_kg) AS top_weight,
+                       MAX(reps)      AS top_reps,
+                       -- Least help used that day, since less is better.
+                       MIN(assistance_kg) AS assistance
                 FROM v_set_details
                 WHERE user_id = :user_id
                   AND exercise_id = :exercise_id
@@ -81,7 +87,9 @@ def exercise_progression(
                    ROUND(MAX(e1rm) OVER (ORDER BY performed_on), 1)
                        AS best_e1rm_to_date,
                    session_volume,
-                   top_weight
+                   top_weight,
+                   top_reps,
+                   assistance
             FROM sessions
             ORDER BY performed_on;
             """
@@ -138,6 +146,10 @@ def detect_plateaus(
     lookback_weeks -- bounds the comparison. Otherwise a PR from two
       years ago would mark you permanently stalled.
 
+    weight_kg > 0 -- e1RM is weight x something, so a bodyweight or
+      assisted set always scores 0. Zero never beats zero, which made
+      every pull-up look stalled forever at "best 0.0 kg".
+
     False positives destroy trust in a feature like this. Better to
     stay quiet when unsure than to nag about a lift that is fine.
     """
@@ -153,6 +165,7 @@ def detect_plateaus(
                 FROM v_set_details
                 WHERE user_id = :user_id
                   AND NOT is_warmup
+                  AND weight_kg > 0
                   AND performed_on >= CURRENT_DATE
                                       - make_interval(weeks => :lookback_weeks)
                 GROUP BY exercise_id, exercise_name, category, performed_on
