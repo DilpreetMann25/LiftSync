@@ -3,11 +3,14 @@
 import { Component, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { useAuth } from "../context/AuthContext";
+import { useLiveWorkout } from "../context/LiveWorkout";
+import { clock } from "../lib/clock";
+import { useNow } from "../lib/useNow";
 import { Button, Segmented } from "./ui";
 
 const NAV = [
   { to: "/", label: "Today", end: true },
-  { to: "/log", label: "Log" },
+  { to: "/workout", label: "Workout" },
   { to: "/progress", label: "Progress" },
   { to: "/coach", label: "Coach" },
 ];
@@ -37,7 +40,8 @@ export default function Shell() {
     <div className="flex min-h-dvh flex-col">
       <header className="sticky top-0 z-30 bg-ground/95 backdrop-blur-sm">
         <div className="mx-auto flex h-16 max-w-[78rem] items-center gap-4 px-5 sm:gap-9 sm:px-10">
-          <Link to="/" aria-label="LiftSync, go to today">
+          {/* The smallest phones have room for the menu or the logo, not both. */}
+          <Link to="/" aria-label="LiftSync, go to today" className="max-[350px]:hidden">
             <Logo wordmark="hidden sm:inline" />
           </Link>
           <nav className="flex gap-4 text-[0.9375rem] max-[350px]:gap-3 max-[350px]:text-sm sm:gap-7">
@@ -58,6 +62,7 @@ export default function Shell() {
           </nav>
           <AccountMenu />
         </div>
+        {!pathname.startsWith("/workout") && <InProgressBar />}
       </header>
       {/* flex column, so Today can pin its day strip to the bottom edge */}
       <main className="flex flex-1 flex-col">
@@ -96,6 +101,25 @@ class ErrorBoundary extends Component {
       </Page>
     );
   }
+}
+
+/** A way back to the workout from any other page. */
+function InProgressBar() {
+  const { session } = useLiveWorkout();
+  const now = useNow(session !== null);
+  if (!session) return null;
+  return (
+    <Link to="/workout/live" className="block bg-raised transition-colors hover:bg-lifted">
+      <span className="mx-auto flex h-11 max-w-[78rem] items-center justify-between gap-4 px-5 text-sm sm:px-10">
+        <span className="flex min-w-0 items-center gap-2.5">
+          <span className="h-2 w-2 shrink-0 rounded-full bg-work" aria-hidden="true" />
+          <span className="truncate">{session.title || "Workout"} in progress</span>
+          <span className="tnum text-muted">{clock((now - session.startedAt) / 1000)}</span>
+        </span>
+        <span className="shrink-0 underline decoration-edge underline-offset-4">Carry on</span>
+      </span>
+    </Link>
+  );
 }
 
 /** Column width and side padding shared by every page. */

@@ -4,7 +4,7 @@
 >
 > **Phases 1–6 are complete and the app is live** at https://44-215-19-13.sslip.io. Releasing is `git push` to `main`.
 >
-> **The front end was rebuilt in December 2026** around a single Today screen, with food and bodyweight logging (migration `0006`).
+> **The front end was rebuilt in December 2026** around a single Today screen, with food and bodyweight logging (migration `0006`), then routines and live workouts (migration `0007`).
 >
 > **Next, in suggested order:**
 > 1. **Rate-limit `/api/v1/coach/ask`** so public demo visitors can't exhaust the Gemini free quota.

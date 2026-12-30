@@ -184,7 +184,7 @@ function TrainingColumn({ history, sessions, view, units }) {
       <Section title="Training">
         <p className="mt-5 max-w-prose text-muted">
           {isNew
-            ? "No workouts yet. Bring your history over from Hevy, or log one by hand."
+            ? "No workouts yet. Bring your history over from Hevy, or start your first one here."
             : "Nothing logged on or before this day."}
         </p>
         {isNew && (
@@ -192,8 +192,8 @@ function TrainingColumn({ history, sessions, view, units }) {
             <Link to="/hevy" className={buttonClass()}>
               Connect Hevy
             </Link>
-            <Link to="/log" className={buttonClass("secondary")}>
-              Log a workout
+            <Link to="/workout" className={buttonClass("secondary")}>
+              Start a workout
             </Link>
           </div>
         )}
@@ -207,9 +207,15 @@ function TrainingColumn({ history, sessions, view, units }) {
       ? `Last session, ${relativeDay(shownDate, day)}`
       : `Session before, ${weekdayDate(shownDate)}`;
 
-  const logButton = (
-    <Link to={isToday ? "/log" : `/log?day=${day}`} className={buttonClass("secondary", "sm")}>
-      {trained ? "Log another workout" : "Log a workout"}
+  // Today's training is started and done live. A past day's can only be
+  // written down.
+  const logButton = isToday ? (
+    <Link to="/workout" className={buttonClass(trained ? "secondary" : "primary")}>
+      {trained ? "Start another workout" : "Start a workout"}
+    </Link>
+  ) : (
+    <Link to={`/log?day=${day}`} className={buttonClass("secondary", "sm")}>
+      {trained ? "Add another workout" : "Add a workout"}
     </Link>
   );
 

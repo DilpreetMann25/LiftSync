@@ -96,13 +96,23 @@ def verify_password(plain_password: str, password_hash: str) -> bool:
 # ===================================================================
 
 
-def create_access_token(user_id: int) -> str:
-    """Issue a signed token identifying this user."""
+# How long someone can stay signed in by renewing, counted from when they
+# last typed their password.
+MAX_SESSION = timedelta(hours=12)
+
+
+def create_access_token(user_id: int, signed_in_at: datetime | None = None) -> str:
+    """Issue a signed token identifying this user.
+
+    `signed_in_at` is passed only when renewing: the new token keeps the
+    time of the original sign-in, so renewals can't add up forever.
+    """
     now = datetime.now(timezone.utc)
     payload = {
         # "sub" (subject) is the standard claim for "who is this".
         # JWT requires it to be a string, even for numeric IDs.
         "sub": str(user_id),
+        "auth_time": int((signed_in_at or now).timestamp()),     # password last typed
         "iat": now,                                              # issued at
         "exp": now + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES),  # expires
     }
@@ -131,3 +141,25 @@ def decode_access_token(token: str) -> int | None:
         return int(subject)
     except (TypeError, ValueError):
         return None
+
+
+def renew_access_token(token: str) -> str | None:
+    """Swap a still-valid token for a fresh one, or None if it can't be.
+
+    Tokens last an hour, and a gym session often doesn't fit in one. The
+    simple fix is longer tokens, but a stolen one would then work for just
+    as long. Renewing keeps each token short while the app is in use.
+
+    The cap is what makes that safe: past MAX_SESSION the answer is no, so
+    a stolen token can't be kept alive indefinitely either.
+    """
+    user_id = decode_access_token(token)
+    if user_id is None:
+        return None
+
+    payload = jwt.decode(token, JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM])
+    # Tokens issued before auth_time existed fall back to when they were made.
+    signed_in_at = datetime.fromtimestamp(payload.get("auth_time", payload["iat"]), timezone.utc)
+    if datetime.now(timezone.utc) - signed_in_at > MAX_SESSION:
+        return None
+    return create_access_token(user_id, signed_in_at)

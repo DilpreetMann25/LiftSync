@@ -1,10 +1,9 @@
 /**
- * Log a workout by hand, for the days Hevy didn't see.
+ * Write down a workout that already happened. The live one is Live.jsx.
  *
- * Built to be used standing up, one-handed, between sets. So a new set
- * copies the one above it, every target is thumb-sized, and nothing typed
- * here is ever lost: it is saved on this device after every change, until
- * the workout is saved or thrown away.
+ * A new set copies the one above it, and nothing typed here is ever lost:
+ * it is saved on this device after every change, until the workout is saved
+ * or thrown away.
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -192,12 +191,12 @@ export default function LogWorkout() {
       <PageTitle
         note={
           <>
-            Food and bodyweight are logged on <NoteLink to="/">Today</NoteLink>. If you train with Hevy,{" "}
-            <NoteLink to="/hevy">sync it</NoteLink> and your workouts arrive by themselves.
+            For a workout that already happened. In the gym right now?{" "}
+            <NoteLink to="/workout">Start it live</NoteLink> instead.
           </>
         }
       >
-        Log a workout
+        Add a past workout
       </PageTitle>
 
       <div className="grid gap-4 sm:grid-cols-[12rem_1fr]">

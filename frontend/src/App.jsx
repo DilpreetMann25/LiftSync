@@ -4,12 +4,16 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import Shell from "./components/Shell";
 import { Loading, Problem } from "./components/ui";
 import { AuthProvider, useAuth } from "./context/AuthContext";
+import { LiveWorkoutProvider } from "./context/LiveWorkout";
 import Auth from "./pages/Auth";
 import Coach from "./pages/Coach";
 import Hevy from "./pages/Hevy";
+import Live from "./pages/Live";
 import LogWorkout from "./pages/LogWorkout";
 import Progress from "./pages/Progress";
+import RoutineEditor from "./pages/RoutineEditor";
 import Today from "./pages/Today";
+import Workout from "./pages/Workout";
 
 function Gate() {
   const { user, status, checkSession } = useAuth();
@@ -30,16 +34,23 @@ function Gate() {
   if (!user) return <Auth />;
 
   return (
-    <Routes>
-      <Route element={<Shell />}>
-        <Route path="/" element={<Today />} />
-        <Route path="/progress" element={<Progress />} />
-        <Route path="/coach" element={<Coach />} />
-        <Route path="/log" element={<LogWorkout />} />
-        <Route path="/hevy" element={<Hevy />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Route>
-    </Routes>
+    // key: signing in as someone else must not keep the last person's workout.
+    <LiveWorkoutProvider key={user.id}>
+      <Routes>
+        <Route element={<Shell />}>
+          <Route path="/" element={<Today />} />
+          <Route path="/workout" element={<Workout />} />
+          <Route path="/workout/live" element={<Live />} />
+          <Route path="/workout/routines/new" element={<RoutineEditor />} />
+          <Route path="/workout/routines/:id" element={<RoutineEditor />} />
+          <Route path="/log" element={<LogWorkout />} />
+          <Route path="/progress" element={<Progress />} />
+          <Route path="/coach" element={<Coach />} />
+          <Route path="/hevy" element={<Hevy />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      </Routes>
+    </LiveWorkoutProvider>
   );
 }
 

@@ -152,7 +152,31 @@ export const api = {
   updateMe: (changes) =>
     request("/api/v1/auth/me", { method: "PATCH", body: changes }),
 
+  /** A fresh token while the old one still works. See LiveWorkout.jsx. */
+  refresh: () => request("/api/v1/auth/refresh", { method: "POST" }),
+
   exercises: () => request("/api/v1/exercises"),
+
+  createExercise: (exercise) => request("/api/v1/exercises", { method: "POST", body: exercise }),
+
+  muscles: () => request("/api/v1/exercises/muscles"),
+
+  /** The sets from the latest session of each exercise. */
+  lastTime: (ids) =>
+    ids.length
+      ? request(`/api/v1/exercises/last-time?${ids.map((id) => `ids=${id}`).join("&")}`)
+      : Promise.resolve([]),
+
+  routines: () => request("/api/v1/routines"),
+
+  /** Creates it without an id, replaces it with one. */
+  saveRoutine: (routine, id) =>
+    request(id ? `/api/v1/routines/${id}` : "/api/v1/routines", {
+      method: id ? "PUT" : "POST",
+      body: routine,
+    }),
+
+  deleteRoutine: (id) => request(`/api/v1/routines/${id}`, { method: "DELETE" }),
 
   workouts: (limit = 30) => request(`/api/v1/workouts?limit=${limit}`),
 

@@ -144,8 +144,8 @@ function AllLifts({ weeks, picker, returnTo }) {
             <Link to="/hevy" className={buttonClass()}>
               Sync from Hevy
             </Link>
-            <Link to="/log" className={buttonClass("secondary")}>
-              Log a workout
+            <Link to="/workout" className={buttonClass("secondary")}>
+              Start a workout
             </Link>
           </div>
         </div>

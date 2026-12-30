@@ -132,6 +132,10 @@ It confirmed the plateau before accepting the premise, ruled out a caloric defic
 
 **The day is the unit.** The app opens on one day, with training, food and the coach's line on one page, and a strip along the bottom to move between days. The day lives in the address (`/?day=2026-12-28`), so links and the back button work.
 
+**A live workout is a set of rules, not a screen.** `lib/session.js` decides what Done does, which set comes next and how long to rest, as plain functions that take a workout and return a new one. That is why a whole workout can be tested without a browser. `pages/Live.jsx` only draws the result.
+
+**It survives a bad gym connection.** The workout lives on the phone until it is finished, so a refresh or a dead signal loses nothing. Each one carries a key made up when it starts, and the database accepts each key once, so "Try again" can never save it twice.
+
 **The coach's line is not the AI.** It has to appear instantly on every day, so it is a few plain rules in `lib/coachNote.js` that only state what the numbers show. The AI has its own screen.
 
 **The bar at the bottom says what it will do first.** Type `200g chicken` and it logs food; type a question and it asks the coach. `lib/ask.js` decides with rules, and the result is shown before Enter does anything.
@@ -176,7 +180,7 @@ The interesting decisions, and why:
 | 6 — AWS deployment (EC2 + RDS) | Complete — HTTPS, auto-deploy via OIDC + SSM, no SSH |
 | 7 — CI/CD and polish | CI/CD complete · polish ongoing |
 
-105 backend tests, no network calls, running on every push. 13 front-end tests, run with `npm test`.
+126 backend tests, no network calls, running on every push. 27 front-end tests, run with `npm test`.
 
 Detailed roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
@@ -193,9 +197,9 @@ LiftSync/
 │       ├── lib/                Rules with no interface: units, dates, bests, the ask bar
 │       │   ├── api.js          Single API client, token handling
 │       │   └── useApi.js       Data-loading hook with race protection
-│       ├── context/            Who is signed in, and their units
+│       ├── context/            Who is signed in, their units, the workout in progress
 │       ├── components/         Day strip, training, fuel, charts, shared pieces
-│       └── pages/              Today, Progress, Coach, Log, Hevy, sign-in
+│       └── pages/              Today, Workout, Live, Progress, Coach, Hevy, sign-in
 └── backend/
     ├── app/
     │   ├── main.py             FastAPI entry point

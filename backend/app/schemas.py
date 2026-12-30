@@ -26,13 +26,25 @@ shared model would make leaking it a one-line mistake.
 """
 
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
+from uuid import UUID
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    EmailStr,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 # NutritionDay has a field called `date`. Inside that class the name then
 # means the field, not the type, so the type needs a second name there.
 DateType = date
+
+# A short name someone typed: spaces trimmed, and not empty once they are.
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
 
 # ---------------------------------------------------------------
@@ -94,6 +106,18 @@ class ExerciseOut(BaseModel):
     category: str
     equipment: str | None = None   # nullable in the database, optional here
     is_custom: bool = False        # created by this user (or their Hevy sync)
+    is_assisted: bool = False      # the machine's number is help, not load
+
+
+class ExerciseIn(BaseModel):
+    """An exercise someone adds themselves."""
+
+    name: Name
+    equipment: Literal["barbell", "dumbbell", "machine", "cable", "bodyweight", "other"]
+    # Names from the muscle_groups table. Without a muscle the exercise
+    # would be missing from every volume chart, so one is required.
+    main_muscle: str
+    other_muscles: list[str] = Field(default_factory=list, max_length=6)
 
 
 # ---------------------------------------------------------------
@@ -165,9 +189,17 @@ class SetIn(BaseModel):
     """One set as submitted by the client."""
 
     weight_kg: float = Field(..., ge=0, le=1000)
+    # Help from the machine, on assisted lifts only.
+    assistance_kg: float = Field(0, ge=0, le=1000)
     reps: int = Field(..., gt=0, le=100)
     rpe: float | None = Field(None, ge=1, le=10)
     is_warmup: bool = False
+
+    @model_validator(mode="after")
+    def helped_or_loaded(self) -> "SetIn":
+        if self.weight_kg and self.assistance_kg:
+            raise ValueError("a set is either helped or loaded, not both")
+        return self
 
 
 class WorkoutExerciseIn(BaseModel):
@@ -190,9 +222,23 @@ class WorkoutIn(BaseModel):
     """A complete training session as submitted by the client."""
 
     performed_on: date
+    title: str | None = Field(None, max_length=100)
     notes: str | None = None
+    # AwareDatetime refuses a time without a zone. "18:30" on its own means
+    # a different moment on a phone in Vancouver than on a server on UTC.
+    started_at: AwareDatetime | None = None
+    ended_at: AwareDatetime | None = None
+    routine_id: int | None = None
+    # Made up by the phone, once per workout. See migration 0007.
+    client_key: UUID | None = None
     # min_length=1: a workout with no exercises is not a workout.
     exercises: list[WorkoutExerciseIn] = Field(..., min_length=1)
+
+    @model_validator(mode="after")
+    def ends_after_it_starts(self) -> "WorkoutIn":
+        if self.started_at and self.ended_at and self.ended_at < self.started_at:
+            raise ValueError("the workout ends before it starts")
+        return self
 
 
 class SetOut(BaseModel):
@@ -248,6 +294,48 @@ class WorkoutSummary(BaseModel):
     exercise_count: int
     set_count: int
     total_volume_kg: float
+
+
+# ---------------------------------------------------------------
+# Routines
+# ---------------------------------------------------------------
+class RoutineSet(BaseModel):
+    # None means "same as last time".
+    load_kg: float | None = Field(None, ge=0, le=1000)
+    reps: int | None = Field(None, ge=1, le=100)
+    is_warmup: bool = False
+
+
+class RoutineExerciseIn(BaseModel):
+    exercise_id: int
+    rest_seconds: int = Field(120, ge=0, le=900)
+    sets: list[RoutineSet] = Field(..., min_length=1, max_length=30)
+
+
+class RoutineIn(BaseModel):
+    name: Name
+    exercises: list[RoutineExerciseIn] = Field(..., min_length=1, max_length=40)
+
+
+class RoutineExerciseOut(RoutineExerciseIn):
+    exercise_name: str
+    equipment: str | None = None
+    is_assisted: bool = False
+
+
+class RoutineOut(BaseModel):
+    id: int
+    name: str
+    last_performed_on: date | None = None
+    exercises: list[RoutineExerciseOut]
+
+
+class LastTime(BaseModel):
+    """What someone did the last time they trained one exercise."""
+
+    exercise_id: int
+    performed_on: date
+    sets: list[RoutineSet]
 
 
 # ---------------------------------------------------------------

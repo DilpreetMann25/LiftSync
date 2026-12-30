@@ -260,6 +260,37 @@ def main() -> None:
                 "Run `alembic upgrade head` first."
             )
 
+        # --- routines, one per training day -------------------------
+        # No weights in them: a blank means "same as last time", so they
+        # keep up with the training without being edited.
+        routine_ids = {}
+        for weekday, names in SPLIT.items():
+            cur.execute(
+                "INSERT INTO routines (user_id, name) VALUES (%s, %s) RETURNING id;",
+                (user_id, TITLES[weekday]),
+            )
+            routine_ids[weekday] = cur.fetchone()[0]
+            for order_index, name in enumerate(names):
+                is_main = name in MAIN_LIFTS
+                cur.execute(
+                    """
+                    INSERT INTO routine_exercises
+                        (routine_id, exercise_id, order_index, rest_seconds)
+                    VALUES (%s, %s, %s, %s) RETURNING id;
+                    """,
+                    (routine_ids[weekday], exercise_ids[name], order_index,
+                     180 if is_main else 90),
+                )
+                routine_exercise_id = cur.fetchone()[0]
+                warmups, working = (2, 4) if is_main else (0, 3)
+                cur.executemany(
+                    """
+                    INSERT INTO routine_sets (routine_exercise_id, set_number, is_warmup)
+                    VALUES (%s, %s, %s);
+                    """,
+                    [(routine_exercise_id, n + 1, n < warmups) for n in range(warmups + working)],
+                )
+
         # 8 weeks ending yesterday, starting on a Monday. Not today: the
         # server runs on UTC, where "today" is already tomorrow for part of
         # every evening in Vancouver, and the demo would show a workout from
@@ -277,9 +308,9 @@ def main() -> None:
             # ---------- workouts ----------
             if day.weekday() in SPLIT and random.random() > 0.05:  # ~5% missed
                 cur.execute(
-                    "INSERT INTO workouts (user_id, performed_on, title) "
-                    "VALUES (%s, %s, %s) RETURNING id;",
-                    (user_id, day, TITLES[day.weekday()]),
+                    "INSERT INTO workouts (user_id, performed_on, title, routine_id) "
+                    "VALUES (%s, %s, %s, %s) RETURNING id;",
+                    (user_id, day, TITLES[day.weekday()], routine_ids[day.weekday()]),
                 )
                 workout_id = cur.fetchone()[0]
                 n_workouts += 1

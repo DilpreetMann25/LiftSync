@@ -15,13 +15,17 @@ and it is the same BEGIN/COMMIT idea as the migrations — applied once
 per HTTP request instead of once per deployment.
 """
 
+from uuid import UUID
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
+from sqlalchemy.exc import IntegrityError
 
 from app import analytics
 from app.db import get_connection
 from app.dependencies import get_current_user
+from app.routers.exercises import require_exercises
 from app.schemas import WorkoutIn, WorkoutOut, WorkoutSummary
 
 router = APIRouter(prefix="/api/v1/workouts", tags=["workouts"])
@@ -131,6 +135,14 @@ def _load_workout(conn: Connection, workout_id: int, user_id: int) -> dict | Non
     }
 
 
+def _find_by_client_key(conn: Connection, user_id: int, client_key: UUID) -> dict | None:
+    workout_id = conn.execute(
+        text("SELECT id FROM workouts WHERE user_id = :user_id AND client_key = :key;"),
+        {"user_id": user_id, "key": client_key},
+    ).scalar()
+    return _load_workout(conn, workout_id, user_id) if workout_id is not None else None
+
+
 @router.post("", response_model=WorkoutOut, status_code=status.HTTP_201_CREATED)
 def create_workout(
     payload: WorkoutIn,
@@ -146,43 +158,39 @@ def create_workout(
     """
     user_id = current_user["id"]
 
-    # Validate every exercise id in ONE query rather than per-exercise.
-    # The visibility check matters: a user may reference a global
-    # exercise or their own custom one, never someone else's.
-    requested_ids = {ex.exercise_id for ex in payload.exercises}
-    valid_ids = set(
-        conn.execute(
-            text(
-                """
-                SELECT id FROM exercises
-                WHERE id = ANY(:ids)
-                  AND (created_by_user_id IS NULL OR created_by_user_id = :user_id);
-                """
-            ),
-            {"ids": list(requested_ids), "user_id": user_id},
-        ).scalars().all()
-    )
+    # Sent before? Then the first attempt worked and only the reply got lost.
+    # Answer as if this were that reply.
+    if payload.client_key and (already := _find_by_client_key(conn, user_id, payload.client_key)):
+        return already
 
-    unknown = requested_ids - valid_ids
-    if unknown:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Unknown or inaccessible exercise ids: {sorted(unknown)}",
-        )
+    require_exercises(conn, user_id, {ex.exercise_id for ex in payload.exercises})
 
     try:
         workout_id = conn.execute(
             text(
                 """
-                INSERT INTO workouts (user_id, performed_on, notes)
-                VALUES (:user_id, :performed_on, :notes)
+                INSERT INTO workouts
+                    (user_id, performed_on, title, notes, started_at, ended_at,
+                     client_key, routine_id)
+                VALUES
+                    (:user_id, :performed_on, :title, :notes, :started_at, :ended_at,
+                     :client_key,
+                     -- Looked up, not trusted. If the routine was deleted while
+                     -- the workout was going on this is NULL, and the workout
+                     -- is saved anyway: losing it over that would be absurd.
+                     (SELECT id FROM routines WHERE id = :routine_id AND user_id = :user_id))
                 RETURNING id;
                 """
             ),
             {
                 "user_id": user_id,
                 "performed_on": payload.performed_on,
+                "title": (payload.title or "").strip() or None,
                 "notes": payload.notes,
+                "started_at": payload.started_at,
+                "ended_at": payload.ended_at,
+                "client_key": payload.client_key,
+                "routine_id": payload.routine_id,
             },
         ).scalar_one()
 
@@ -214,15 +222,16 @@ def create_workout(
                         """
                         INSERT INTO sets
                             (workout_exercise_id, set_number, weight_kg,
-                             reps, rpe, is_warmup)
+                             assistance_kg, reps, rpe, is_warmup)
                         VALUES (:we_id, :set_number, :weight_kg,
-                                :reps, :rpe, :is_warmup);
+                                :assistance_kg, :reps, :rpe, :is_warmup);
                         """
                     ),
                     {
                         "we_id": we_id,
                         "set_number": set_number,
                         "weight_kg": s.weight_kg,
+                        "assistance_kg": s.assistance_kg,
                         "reps": s.reps,
                         "rpe": s.rpe,
                         "is_warmup": s.is_warmup,
@@ -233,6 +242,17 @@ def create_workout(
         # is provisional -- visible to this connection, invisible to
         # everyone else, and discarded if anything raises.
         conn.commit()
+
+    except IntegrityError:
+        conn.rollback()
+        # Two copies of the same request can arrive together, and both get
+        # past the check at the top. The unique index lets one in; the other
+        # lands here and gives the same answer.
+        if payload.client_key and (
+            already := _find_by_client_key(conn, user_id, payload.client_key)
+        ):
+            return already
+        raise
 
     except Exception:
         # Undo everything. A half-saved workout is worse than a failed

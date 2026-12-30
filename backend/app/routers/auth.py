@@ -8,9 +8,14 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
 from app.db import get_connection
-from app.dependencies import USER_COLUMNS, get_current_user
+from app.dependencies import USER_COLUMNS, get_current_user, oauth2_scheme
 from app.schemas import Token, UserIn, UserOut, UserUpdate
-from app.security import create_access_token, hash_password, verify_password
+from app.security import (
+    create_access_token,
+    hash_password,
+    renew_access_token,
+    verify_password,
+)
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
@@ -96,6 +101,26 @@ def login(
         )
 
     return {"access_token": create_access_token(row["id"]), "token_type": "bearer"}
+
+
+@router.post("/refresh", response_model=Token)
+def refresh(
+    token: str = Depends(oauth2_scheme),
+    current_user: dict = Depends(get_current_user),
+) -> dict:
+    """A fresh token for someone who is still using the app.
+
+    get_current_user has already checked the token and that the account
+    still exists; what is left to check is how long ago they signed in.
+    """
+    renewed = renew_access_token(token)
+    if renewed is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Please sign in again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return {"access_token": renewed, "token_type": "bearer"}
 
 
 @router.get("/me", response_model=UserOut)
