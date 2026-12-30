@@ -7,11 +7,9 @@
  * ends up adding pounds to kilograms.
  */
 
-import { useMemo } from "react";
-import { useAuth } from "../context/AuthContext";
-import { volume } from "./format";
+import { plain, whole } from "./format.js";
 
-const KG_PER_LB = 0.45359237; // exact, by definition
+export const KG_PER_LB = 0.45359237; // exact, by definition
 
 export function makeUnits(preference) {
   const imperial = preference === "imperial";
@@ -32,17 +30,11 @@ export function makeUnits(preference) {
     unit,
     fromKg,
     toKg,
-    /** 61.23 -> "135.0 lb" */
-    weight: (kg) =>
-      kg === null || kg === undefined ? "—" : `${fromKg(kg).toFixed(1)} ${unit}`,
-    /** Same, for the big totals: 24200 -> "53.4k lb" */
-    volume: (kg) =>
-      kg === null || kg === undefined ? "—" : `${volume(fromKg(kg))} ${unit}`,
+    /** 61.23 -> "135" */
+    figure: (kg) => plain(fromKg(kg)),
+    /** 61.23 -> "135 lb" */
+    weight: (kg) => `${plain(fromKg(kg))} ${unit}`,
+    /** For totals: 24200 -> "53,352 lb" */
+    volume: (kg) => `${whole(fromKg(kg))} ${unit}`,
   };
-}
-
-/** The signed-in lifter's units. Changes everywhere at once. */
-export function useUnits() {
-  const { user } = useAuth();
-  return useMemo(() => makeUnits(user?.units), [user?.units]);
 }

@@ -28,7 +28,11 @@ shared model would make leaking it a one-line mistake.
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
+
+# NutritionDay has a field called `date`. Inside that class the name then
+# means the field, not the type, so the type needs a second name there.
+DateType = date
 
 
 # ---------------------------------------------------------------
@@ -195,6 +199,8 @@ class SetOut(BaseModel):
     id: int
     set_number: int
     weight_kg: float
+    # Help from the machine on assisted lifts. Always 0 when weight_kg isn't.
+    assistance_kg: float = 0
     reps: int
     rpe: float | None = None
     is_warmup: bool
@@ -209,6 +215,8 @@ class WorkoutExerciseOut(BaseModel):
     order_index: int
     superset_group: int | None = None
     notes: str | None = None
+    # True when this session beat every earlier one on estimated 1RM.
+    is_best: bool = False
     sets: list[SetOut]
 
 
@@ -217,6 +225,9 @@ class WorkoutOut(BaseModel):
 
     id: int
     performed_on: date
+    title: str | None = None
+    source: Literal["manual", "hevy"] = "manual"
+    duration_minutes: int | None = None
     notes: str | None = None
     total_volume_kg: float = Field(..., description="Working sets only, warmups excluded")
     exercises: list[WorkoutExerciseOut]
@@ -232,9 +243,90 @@ class WorkoutSummary(BaseModel):
 
     id: int
     performed_on: date
+    title: str | None = None
+    source: Literal["manual", "hevy"] = "manual"
     exercise_count: int
     set_count: int
     total_volume_kg: float
+
+
+# ---------------------------------------------------------------
+# Food and bodyweight
+# ---------------------------------------------------------------
+Meal = Literal["breakfast", "lunch", "snack", "dinner"]
+
+
+class FoodIn(BaseModel):
+    """A custom food. Per 100g, because that is what packets print."""
+
+    name: str = Field(..., min_length=1, max_length=80)
+    # 900 is pure fat. Anything above it is a typo or a per-packet number.
+    calories_per_100g: float = Field(..., ge=0, le=900)
+    protein_per_100g: float = Field(0, ge=0, le=100)
+    carbs_per_100g: float = Field(0, ge=0, le=100)
+    fat_per_100g: float = Field(0, ge=0, le=100)
+
+    @field_validator("name")
+    @classmethod
+    def tidy_name(cls, value: str) -> str:
+        """Trim stray spaces, so ' Roti ' and 'Roti' are the same food."""
+        value = " ".join(value.split())
+        if not value:
+            raise ValueError("Give the food a name.")
+        return value
+
+
+class FoodOut(FoodIn):
+    id: int
+    is_custom: bool = False
+
+
+class NutritionTargets(BaseModel):
+    """Daily targets. None means no target, never zero."""
+
+    calories: int | None = Field(None, ge=1200, le=10000)
+    protein_g: int | None = Field(None, ge=1, le=1000)
+    carbs_g: int | None = Field(None, ge=1, le=2000)
+    fat_g: int | None = Field(None, ge=1, le=1000)
+
+
+class NutritionEntryIn(BaseModel):
+    logged_on: date
+    food_item_id: int
+    quantity_g: float = Field(..., gt=0, le=5000)
+    meal: Meal | None = None
+
+
+class NutritionEntryOut(BaseModel):
+    id: int
+    meal: Meal | None = None
+    food_name: str
+    quantity_g: float
+    calories: float
+    protein_g: float
+
+
+class NutritionDay(BaseModel):
+    """One day of eating. Totals are None when nothing was logged."""
+
+    date: date
+    calories: float | None = None
+    protein_g: float | None = None
+    carbs_g: float | None = None
+    fat_g: float | None = None
+    targets: NutritionTargets
+    entries: list[NutritionEntryOut]
+    last_logged_on: DateType | None = None
+
+
+class BodyweightIn(BaseModel):
+    measured_on: date
+    # Same limits as the CHECK constraint in migration 0001.
+    weight_kg: float = Field(..., gt=20, lt=400)
+
+
+class BodyweightOut(BodyweightIn):
+    pass
 
 
 # ---------------------------------------------------------------
@@ -313,6 +405,24 @@ class ProgressionPoint(BaseModel):
     assistance: float = Field(
         0, description="Least machine assistance used, in kg; lower is stronger"
     )
+
+
+class LiftPoint(BaseModel):
+    performed_on: date
+    e1rm: float
+    top_weight: float
+    top_reps: int
+    assistance: float = 0
+
+
+class LiftHistory(BaseModel):
+    """One lift and its sessions, for drawing many lifts side by side."""
+
+    exercise_id: int
+    exercise_name: str
+    category: str
+    equipment: str | None = None
+    points: list[LiftPoint]
 
 
 class PlateauReport(BaseModel):

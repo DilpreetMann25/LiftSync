@@ -1,225 +1,141 @@
-/** Sign in and registration, on one screen with a mode toggle. */
+/** Sign in and sign up, on one screen. */
 
 import { useState } from "react";
+import { useNavigate } from "react-router";
+import { Logo } from "../components/Shell";
+import { Button, Field, Problem, TextButton } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
-import { Button, Input } from "../components/ui";
+import { api } from "../lib/api";
 
+/** Public on purpose: the README prints it too. */
 const DEMO = { email: "demo@liftsync.app", password: "liftsync-demo-2026" };
 
 export default function Auth() {
-  const { login, register } = useAuth();
-  const [mode, setMode] = useState("login");
-  const [form, setForm] = useState({
-    email: "",
-    password: "",
-    display_name: "",
-    height_cm: "",
-  });
+  const { login, register, notice } = useAuth();
+  const navigate = useNavigate();
+  const [isNew, setIsNew] = useState(false);
+  const [form, setForm] = useState({ email: "", password: "", display_name: "" });
   const [error, setError] = useState(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(null); // "form" or "demo"
 
-  const set = (key) => (event) =>
-    setForm((prev) => ({ ...prev, [key]: event.target.value }));
+  const set = (key) => (event) => setForm({ ...form, [key]: event.target.value });
 
-  async function submit(event) {
+  async function run(which, action) {
+    setError(null);
+    setBusy(which);
+    try {
+      await action();
+      // Nothing after this: signing in swaps this screen out.
+    } catch (err) {
+      setError(err);
+      setBusy(null);
+    }
+  }
+
+  const submit = (event) => {
     event.preventDefault();
-    setError(null);
-    setBusy(true);
+    run("form", () => (isNew ? register(form) : login(form.email, form.password)));
+  };
 
-    try {
-      if (mode === "login") {
-        await login(form.email, form.password);
-      } else {
-        await register({
-          email: form.email,
-          password: form.password,
-          display_name: form.display_name,
-          // The API expects a number or null, never an empty string.
-          height_cm: form.height_cm ? Number(form.height_cm) : null,
-        });
-      }
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      // In finally, so the button is re-enabled even when the request
-      // throws. Forgetting this leaves a permanently spinning form.
-      setBusy(false);
-    }
-  }
-
-  async function loginAsDemo() {
-    setError(null);
-    setBusy(true);
-    try {
-      await login(DEMO.email, DEMO.password);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
+  const openDemo = () =>
+    run("demo", () =>
+      login(DEMO.email, DEMO.password, async () => {
+        // The demo's data is refreshed weekly, so "today" is often empty.
+        // Open on its latest training day instead of a blank page.
+        const [latest] = await api.workouts(1).catch(() => []);
+        if (latest) navigate(`/?day=${latest.performed_on}`, { replace: true });
+      })
+    );
 
   return (
-    <div className="flex min-h-screen">
-      {/* Left: the pitch. Hidden on mobile, where it would just push
-          the form below the fold. */}
-      <div className="relative hidden w-1/2 flex-col justify-between overflow-hidden border-r border-ink-800 bg-ink-900 p-12 lg:flex">
-        <div
-          className="pointer-events-none absolute inset-0 opacity-[0.06]"
-          style={{
-            backgroundImage:
-              "linear-gradient(var(--color-ink-100) 1px, transparent 1px), linear-gradient(90deg, var(--color-ink-100) 1px, transparent 1px)",
-            backgroundSize: "44px 44px",
-          }}
-          aria-hidden="true"
-        />
+    <div className="mx-auto flex min-h-dvh max-w-[78rem] flex-col px-5 sm:px-10">
+      <header className="flex h-16 items-center">
+        <Logo />
+      </header>
 
-        <div className="relative flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-md bg-accent text-sm font-bold text-ink-950">
-            L
-          </div>
-          <span className="font-semibold tracking-tight">LiftSync</span>
-        </div>
-
-        <div className="relative max-w-md">
-          <h1 className="text-3xl font-semibold leading-tight tracking-tight">
-            Your training data,
-            <br />
-            <span className="text-accent">read properly.</span>
+      <main className="grid flex-1 items-center gap-x-24 gap-y-12 py-10 lg:grid-cols-[1.5fr_1fr]">
+        <div>
+          <h1 className="display text-[2.75rem] sm:text-[4.25rem]">
+            Every set, every meal, one day at a time.
           </h1>
-          <p className="mt-4 text-sm leading-relaxed text-ink-400">
-            Track compound lifts, map progressive overload, and let an AI coach
-            that actually queries your history diagnose the plateau — and
-            programme around it.
+          <p className="mt-6 max-w-[34rem] text-lg text-muted">
+            LiftSync brings in your training from Hevy, spots the lifts that have stopped moving, and
+            gives you a coach that reads your history before it answers.
           </p>
-
-          <div className="mt-8 space-y-3">
-            {[
-              "Estimated 1RM and rolling trend per lift",
-              "Plateau detection tuned per exercise type",
-              "Macro intake correlated with strength output",
-            ].map((line) => (
-              <div key={line} className="flex items-start gap-2.5 text-sm text-ink-300">
-                <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-accent" />
-                {line}
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="relative text-xs text-ink-400">
-          PostgreSQL · FastAPI · React · Gemini
-        </div>
-      </div>
-
-      {/* Right: the form. */}
-      <div className="flex w-full items-center justify-center px-6 py-12 lg:w-1/2">
-        <div className="w-full max-w-sm animate-fade-up">
-          <div className="mb-8">
-            <h2 className="text-lg font-semibold tracking-tight">
-              {mode === "login" ? "Sign in" : "Create your account"}
-            </h2>
-            <p className="mt-1 text-sm text-ink-400">
-              {mode === "login"
-                ? "Pick up where you left off."
-                : "Start tracking in under a minute."}
+          <div className="mt-9">
+            <Button size="lg" onClick={openDemo} loading={busy === "demo"} disabled={busy !== null}>
+              Open the demo
+            </Button>
+            <p className="mt-3 text-sm text-muted">
+              Eight weeks of someone else's training. No account needed.
             </p>
           </div>
+        </div>
 
-          <form onSubmit={submit} className="space-y-4">
-            {mode === "register" && (
-              <Input
+        <div className="w-full max-w-md lg:justify-self-end">
+          {notice && (
+            <p className="mb-6 rounded-lg border border-rule bg-raised px-4 py-3 text-[0.9375rem]" role="status">
+              {notice}
+            </p>
+          )}
+          <h2 className="text-xl">{isNew ? "Create your account" : "Sign in"}</h2>
+          <form onSubmit={submit} className="mt-6 space-y-4">
+            {isNew && (
+              <Field
                 label="Name"
                 value={form.display_name}
                 onChange={set("display_name")}
-                placeholder="Dilpreet"
+                autoComplete="name"
+                maxLength={100}
                 required
               />
             )}
-
-            <Input
+            <Field
               label="Email"
               type="email"
               value={form.email}
               onChange={set("email")}
-              placeholder="you@example.com"
               autoComplete="email"
               required
             />
-
-            <Input
+            <Field
               label="Password"
               type="password"
               value={form.password}
               onChange={set("password")}
-              placeholder="At least 8 characters"
-              // Tells password managers whether to offer a saved
-              // password or suggest a new one.
-              autoComplete={mode === "login" ? "current-password" : "new-password"}
+              // Tells password managers whether to fill one in or invent one.
+              autoComplete={isNew ? "new-password" : "current-password"}
               minLength={8}
+              maxLength={72}
+              hint={isNew ? "At least 8 characters." : null}
               required
             />
-
-            {mode === "register" && (
-              <Input
-                label="Height (cm)"
-                type="number"
-                value={form.height_cm}
-                onChange={set("height_cm")}
-                placeholder="178"
-                hint="Optional"
-              />
-            )}
-
-            {error && (
-              <div
-                className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger"
-                role="alert"
-              >
-                {error}
-              </div>
-            )}
-
-            <Button type="submit" size="lg" className="w-full" loading={busy}>
-              {mode === "login" ? "Sign in" : "Create account"}
+            {error && <Problem error={error} className="" />}
+            <Button
+              type="submit"
+              size="lg"
+              variant="secondary"
+              className="w-full"
+              loading={busy === "form"}
+              disabled={busy !== null}
+            >
+              {isNew ? "Create account" : "Sign in"}
             </Button>
           </form>
-
-          <div className="my-6 flex items-center gap-3">
-            <div className="h-px flex-1 bg-ink-800" />
-            <span className="text-[11px] uppercase tracking-widest text-ink-400">or</span>
-            <div className="h-px flex-1 bg-ink-800" />
-          </div>
-
-          {/* Anyone evaluating this repo can be looking at real data in
-              one click, instead of registering and finding it empty. */}
-          <Button
-            variant="secondary"
-            size="lg"
-            className="w-full"
-            onClick={loginAsDemo}
-            disabled={busy}
-          >
-            Explore the demo account
-          </Button>
-          <p className="mt-2 text-center text-[11px] text-ink-400">
-            8 weeks of seeded training data, plateau included
-          </p>
-
-          <p className="mt-8 text-center text-xs text-ink-400">
-            {mode === "login" ? "No account yet?" : "Already registered?"}{" "}
-            <button
+          <p className="mt-6 text-[0.9375rem] text-muted">
+            {isNew ? "Already have an account? " : "New here? "}
+            <TextButton
               onClick={() => {
-                setMode(mode === "login" ? "register" : "login");
+                setIsNew(!isNew);
                 setError(null);
               }}
-              className="font-medium text-accent hover:underline"
+              className="!text-ink"
             >
-              {mode === "login" ? "Create one" : "Sign in"}
-            </button>
+              {isNew ? "Sign in" : "Create an account"}
+            </TextButton>
           </p>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

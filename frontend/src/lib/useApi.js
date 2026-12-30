@@ -1,10 +1,10 @@
 /**
- * A hook for loading data from the API.
+ * Load data from the API.
  *
- * Every data screen needs the same three things: the data, whether it
- * is still loading, and what went wrong. Writing that by hand in each
- * component means three useStates and a useEffect repeated a dozen
- * times, and one of them will forget the error case.
+ * Every screen needs the same three things: the data, whether it is still
+ * loading, and what went wrong. Written by hand each time, one of them
+ * eventually forgets the error case and shows "nothing here yet" when the
+ * truth is "that failed".
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -19,34 +19,45 @@ export function useApi(fetcher, deps = [], { skip = false } = {}) {
   const latestRequest = useRef(0);
 
   useEffect(() => {
+    // Guards against a race: move along the day strip quickly and two
+    // requests are in flight at once. If the first resolves last, it would
+    // overwrite the newer data. Only the most recent may set state.
+    const requestId = ++latestRequest.current;
+    const isLatest = () => requestId === latestRequest.current;
+
     if (skip) {
       setLoading(false);
       return;
     }
 
-    // Guards against a race: switch exercises quickly and two requests
-    // are in flight at once. If the first resolves last, it would
-    // overwrite the newer data with stale results. Only the most
-    // recent request is allowed to set state.
-    const requestId = ++latestRequest.current;
-
     setLoading(true);
     setError(null);
 
+    // Old data is left in place while new data loads. Screens dim it
+    // instead of blanking, so nothing jumps around.
     fetcher()
-      .then((result) => {
-        if (requestId === latestRequest.current) setData(result);
-      })
-      .catch((err) => {
-        if (requestId === latestRequest.current) setError(err);
-      })
-      .finally(() => {
-        if (requestId === latestRequest.current) setLoading(false);
-      });
+      .then((result) => isLatest() && setData(result))
+      .catch((err) => isLatest() && setError(err))
+      .finally(() => isLatest() && setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, nonce, skip]);
 
   const refresh = useCallback(() => setNonce((n) => n + 1), []);
 
   return { data, loading, error, refresh, setData };
+}
+
+/**
+ * A value that waits until it stops changing.
+ *
+ * Dragging along the day strip passes over dozens of days. The headline
+ * follows every one; the requests wait for this.
+ */
+export function useSettled(value, delay = 140) {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), delay);
+    return () => clearTimeout(timer);
+  }, [value, delay]);
+  return settled;
 }

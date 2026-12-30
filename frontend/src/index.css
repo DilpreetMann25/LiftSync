@@ -1,125 +1,123 @@
 @import "tailwindcss";
+/* Self-hosted through npm, so the page never waits on (or reports to)
+   Google Fonts. "wdth" is the version with a width axis: the narrow
+   figures are the same font, squeezed, not a second one. */
+@import "@fontsource-variable/archivo/wdth.css";
+@import "@fontsource-variable/newsreader/wght-italic.css";
 
 /*
-  Design tokens.
+  Design tokens. Every colour in the app comes from here.
 
-  Every colour in the app comes from this block. Defining them once
-  means a restyle is a change here rather than a search-and-replace
-  across thirty components -- the same reasoning as putting the Epley
-  formula in one constant.
-
-  The palette is deliberately narrow: four greys, one accent, three
-  semantic colours. Restraint is what makes an interface look
-  designed rather than assembled.
+  Two colours carry meaning and nothing else uses them:
+    work  blue   anything lifted
+    fuel  amber  anything eaten
+  Everything else is ink on the ground colour.
 */
 @theme {
-  --color-ink-950: #08090b;
-  --color-ink-900: #0d0f13;
-  --color-ink-850: #121519;
-  --color-ink-800: #171b21;
-  --color-ink-700: #232830;
-  --color-ink-600: #333a45;
-  --color-ink-400: #6b7480;
-  --color-ink-300: #97a1ae;
-  --color-ink-200: #c3cad3;
-  --color-ink-100: #e8ecf1;
+  --color-*: initial;
+  --color-ground: #181b20;
+  --color-raised: #21242b;
+  --color-lifted: #2b2f37;
+  --color-rule: #30343b;
+  --color-edge: #434850;
+  --color-ink: #e4e6e3;
+  --color-muted: #9da2a8;
+  --color-work: #7099c8;
+  --color-fuel: #dcae6c;
+  --color-alert: #ec8f80;
 
-  --color-accent: #4ade80;
-  --color-accent-dim: #22c55e;
-  --color-warn: #fbbf24;
-  --color-danger: #f87171;
-  --color-info: #60a5fa;
+  /* Lines on the strength chart. Checked for colour blindness against the
+     ground colour, in this order; reorder them and that no longer holds. */
+  --color-line-1: #5a96dc;
+  --color-line-2: #c8841f;
+  --color-line-3: #26a08a;
+  --color-line-4: #b06fd8;
 
-  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+  --font-sans: "Archivo Variable", system-ui, sans-serif;
+  --font-voice: "Newsreader Variable", Georgia, serif;
 }
 
-html,
-body,
-#root {
-  height: 100%;
+/* Headlines and weights: light and slightly narrow. */
+@utility display {
+  font-stretch: 88%;
+  font-weight: 300;
+  letter-spacing: -0.025em;
+  line-height: 1.05;
 }
 
-/* Tells the browser to draw its own controls for a dark page. Without it
-   the calendar icon in a date field is black on near-black. */
-html {
-  color-scheme: dark;
-}
-
-body {
-  background-color: var(--color-ink-950);
-  color: var(--color-ink-100);
-  -webkit-font-smoothing: antialiased;
-}
-
-/*
-  Tabular figures. Without this, digits have different widths and
-  numbers in a column visibly jitter as they change -- which looks
-  cheap in exactly the places this app shows numbers.
-*/
-.tnum {
+@utility figure {
+  font-stretch: 78%;
+  font-weight: 300;
+  letter-spacing: -0.01em;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum";
 }
 
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-::-webkit-scrollbar-track {
-  background: var(--color-ink-900);
-}
-::-webkit-scrollbar-thumb {
-  background: var(--color-ink-700);
-  border-radius: 5px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: var(--color-ink-600);
+/* The coach's voice is the only serif in the app, so it is recognisable
+   without a label. */
+@utility voice {
+  font-family: var(--font-voice);
+  font-style: italic;
+  font-size: 1.375rem;
+  line-height: 1.4;
 }
 
-/* Focus rings only for keyboard users, never on mouse click. */
-:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
+/* Same-width digits, so numbers in a column line up. */
+@utility tnum {
+  font-variant-numeric: tabular-nums;
 }
 
-@keyframes fade-up {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
+/* The day strip scrolls, but a scrollbar under it would read as an axis. */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
   }
 }
 
-.animate-fade-up {
-  animation: fade-up 0.28s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+/* In the base layer, so any utility class on an element can override it. */
+@layer base {
+  html {
+    /* Makes the browser draw its own controls (date picker, scrollbars) dark. */
+    color-scheme: dark;
+    background: var(--color-ground);
+  }
+
+  body {
+    background: var(--color-ground);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 0.9375rem;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  button:not(:disabled),
+  summary,
+  select {
+    cursor: pointer;
+  }
+
+  dialog {
+    margin: auto;
+  }
+  dialog::backdrop {
+    background: rgb(10 11 14 / 0.7);
+  }
 }
 
-@keyframes pulse-ring {
-  0% {
-    box-shadow: 0 0 0 0 rgb(74 222 128 / 0.35);
-  }
-  70% {
-    box-shadow: 0 0 0 10px rgb(74 222 128 / 0);
-  }
-  100% {
-    box-shadow: 0 0 0 0 rgb(74 222 128 / 0);
-  }
-}
-
-.animate-pulse-ring {
-  animation: pulse-ring 2s infinite;
-}
-
-/* Respect users who have asked for less motion. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

@@ -4,7 +4,7 @@
 
 AI-driven strength and nutrition tracking. Logs training, correlates macronutrient intake with lifting performance, and uses an LLM agent that queries the database directly to diagnose plateaus and generate corrective programming blocks.
 
-**Live demo: https://44-215-19-13.sslip.io** — click *Explore the demo account*, or sign in with `demo@liftsync.app` / `liftsync-demo-2026`. API docs at [`/docs`](https://44-215-19-13.sslip.io/docs).
+**Live demo: https://44-215-19-13.sslip.io** — click *Open the demo*, or sign in with `demo@liftsync.app` / `liftsync-demo-2026`. API docs at [`/docs`](https://44-215-19-13.sslip.io/docs).
 
 Built as a portfolio project demonstrating relational schema design, REST API development, agentic AI integration, and cloud deployment.
 
@@ -17,10 +17,10 @@ Built as a portfolio project demonstrating relational schema design, REST API de
 | Database | PostgreSQL 16, Alembic migrations |
 | Backend | Python 3.12, FastAPI, SQLAlchemy Core, Pydantic v2 |
 | Auth | JWT (PyJWT), bcrypt password hashing |
-| Frontend | React, Tailwind CSS *(planned)* |
-| AI | Anthropic / OpenAI tool-calling agent *(planned)* |
+| Frontend | React 18, React Router 7, Tailwind CSS 4, hand-drawn SVG charts |
+| AI | Gemini tool-calling agent behind a swappable provider |
 | Infrastructure | Docker Compose locally; AWS EC2 (Graviton) + RDS PostgreSQL, Nginx, systemd, Let's Encrypt — see [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) |
-| CI/CD | GitHub Actions *(planned)* |
+| CI/CD | GitHub Actions: tests on every push, `main` deploys itself to AWS |
 
 ---
 
@@ -91,7 +91,7 @@ npm install
 npm run dev
 ```
 
-Open **http://localhost:5173** and click *Explore the demo account*.
+Open **http://localhost:5173** and click *Open the demo*. `npm test` runs the front-end rules (no extra install needed).
 
 Vite proxies `/api` to `localhost:8000`, so the browser sees one origin in development and there is no CORS involved.
 
@@ -125,6 +125,20 @@ It confirmed the plateau before accepting the premise, ruled out a caloric defic
 **Every run is auditable.** `ai_programs` stores the prompt, the tools called, the exact data the model saw, the generated block, and token counts — so "why did it say that?" is always answerable.
 
 **The provider is abstracted.** `app/llm.py` is the only file that knows the vendor. When Google replaced `generateContent` with the Interactions API mid-build, the rewrite touched that one file; the agent logic was untouched. The same seam lets the entire test suite run against a scripted `FakeProvider` with no API key and no cost.
+
+---
+
+## Front-end notes
+
+**The day is the unit.** The app opens on one day, with training, food and the coach's line on one page, and a strip along the bottom to move between days. The day lives in the address (`/?day=2026-12-28`), so links and the back button work.
+
+**The coach's line is not the AI.** It has to appear instantly on every day, so it is a few plain rules in `lib/coachNote.js` that only state what the numbers show. The AI has its own screen.
+
+**The bar at the bottom says what it will do first.** Type `200g chicken` and it logs food; type a question and it asks the coach. `lib/ask.js` decides with rules, and the result is shown before Enter does anything.
+
+**A failure never looks like missing data.** "That didn't load" and "you haven't logged anything" are different messages everywhere.
+
+**Weekly volume is added up from workouts, not muscles.** A bench press counts toward chest, shoulders and triceps, so summing the per-muscle numbers shows about double what was lifted.
 
 ---
 
@@ -162,7 +176,7 @@ The interesting decisions, and why:
 | 6 — AWS deployment (EC2 + RDS) | Complete — HTTPS, auto-deploy via OIDC + SSM, no SSH |
 | 7 — CI/CD and polish | CI/CD complete · polish ongoing |
 
-57 tests, no network calls, running on every push.
+105 backend tests, no network calls, running on every push. 13 front-end tests, run with `npm test`.
 
 Detailed roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
@@ -176,11 +190,12 @@ LiftSync/
 ├── docs/ROADMAP.md             Build plan
 ├── frontend/
 │   └── src/
-│       ├── lib/api.js          Single API client, token handling
-│       ├── lib/useApi.js       Data-loading hook with race protection
-│       ├── context/            Auth state
-│       ├── components/         UI primitives, layout, charts
-│       └── pages/              Auth, Dashboard, Progress, Log, Coach
+│       ├── lib/                Rules with no interface: units, dates, bests, the ask bar
+│       │   ├── api.js          Single API client, token handling
+│       │   └── useApi.js       Data-loading hook with race protection
+│       ├── context/            Who is signed in, and their units
+│       ├── components/         Day strip, training, fuel, charts, shared pieces
+│       └── pages/              Today, Progress, Coach, Log, Hevy, sign-in
 └── backend/
     ├── app/
     │   ├── main.py             FastAPI entry point

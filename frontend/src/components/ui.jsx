@@ -1,239 +1,167 @@
-/**
- * Shared UI primitives.
- *
- * Every card, button, and badge in the app comes from here. The point
- * is not to save typing -- it is that a restyle happens in one file,
- * and nothing can drift into being subtly the wrong grey.
- */
+/** Shared building blocks. A restyle happens here, once. */
 
-export function Card({ children, className = "", padded = true, ...rest }) {
-  return (
-    <div
-      className={`rounded-xl border border-ink-800 bg-ink-900 ${
-        padded ? "p-5" : ""
-      } ${className}`}
-      {...rest}
-    >
-      {children}
-    </div>
-  );
-}
+import { useEffect, useRef } from "react";
 
-export function CardHeader({ title, subtitle, action }) {
-  return (
-    <div className="mb-4 flex items-start justify-between gap-4">
-      <div>
-        <h2 className="text-sm font-semibold tracking-wide text-ink-100">{title}</h2>
-        {subtitle && <p className="mt-0.5 text-xs text-ink-400">{subtitle}</p>}
-      </div>
-      {action}
-    </div>
-  );
-}
+const BUTTONS = {
+  primary: "bg-ink text-ground hover:bg-white",
+  secondary: "border border-edge text-ink hover:border-muted hover:bg-raised",
+  quiet: "text-muted hover:text-ink",
+  danger: "border border-alert/50 text-alert hover:bg-alert/10",
+};
 
-export function Stat({ label, value, unit, delta, tone = "default" }) {
-  const tones = {
-    default: "text-ink-100",
-    accent: "text-accent",
-    warn: "text-warn",
-    danger: "text-danger",
-  };
+const SIZES = {
+  sm: "h-8 px-3 text-[0.8125rem]",
+  md: "h-10 px-4 text-sm",
+  lg: "h-12 px-5",
+};
 
-  return (
-    <div>
-      <div className="text-[11px] font-medium uppercase tracking-widest text-ink-400">
-        {label}
-      </div>
-      <div className="mt-1.5 flex items-baseline gap-1.5">
-        {/* tnum keeps digits the same width so numbers do not jitter. */}
-        <span className={`tnum text-2xl font-semibold ${tones[tone]}`}>{value}</span>
-        {unit && <span className="text-xs text-ink-400">{unit}</span>}
-      </div>
-      {delta && <div className="mt-1 text-xs text-ink-400">{delta}</div>}
-    </div>
-  );
-}
-
-export function Badge({ children, tone = "neutral", className = "" }) {
-  const tones = {
-    neutral: "border-ink-700 bg-ink-800 text-ink-300",
-    accent: "border-accent/30 bg-accent/10 text-accent",
-    warn: "border-warn/30 bg-warn/10 text-warn",
-    danger: "border-danger/30 bg-danger/10 text-danger",
-    info: "border-info/30 bg-info/10 text-info",
-  };
-
-  return (
-    <span
-      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${tones[tone]} ${className}`}
-    >
-      {children}
-    </span>
-  );
-}
+/** The look on its own, for links. A <button> inside an <a> is invalid HTML
+    and gives keyboard users two stops for one action. */
+export const buttonClass = (variant = "primary", size = "md") =>
+  `inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${BUTTONS[variant]} ${SIZES[size]}`;
 
 export function Button({
-  children,
-  variant = "primary",
-  size = "md",
+  variant,
+  size,
   className = "",
   loading = false,
   disabled = false,
+  type = "button",
+  children,
   ...rest
 }) {
-  const variants = {
-    primary: "bg-accent text-ink-950 hover:bg-accent-dim disabled:bg-accent/40",
-    secondary:
-      "border border-ink-700 bg-ink-800 text-ink-100 hover:border-ink-600 hover:bg-ink-700",
-    ghost: "text-ink-300 hover:bg-ink-800 hover:text-ink-100",
-    danger: "border border-danger/30 bg-danger/10 text-danger hover:bg-danger/20",
-  };
-
-  const sizes = {
-    sm: "px-2.5 py-1 text-xs",
-    md: "px-3.5 py-2 text-sm",
-    lg: "px-5 py-2.5 text-sm",
-  };
-
   return (
     <button
-      className={`inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${variants[variant]} ${sizes[size]} ${className}`}
-      // `disabled` is pulled out of `rest` above on purpose. Left in there,
-      // the {...rest} below would overwrite this line, and a button passed
-      // disabled={false} would stay clickable while loading -- a double
-      // click on "Save workout" saved it twice.
+      type={type}
+      className={`${buttonClass(variant, size)} ${className}`}
+      // `disabled` is pulled out of `rest` on purpose. Left in there, the
+      // spread below would overwrite this line, and a double click on a
+      // loading button would submit twice.
       disabled={loading || disabled}
       {...rest}
     >
-      {loading && <Spinner size={14} />}
+      {loading && <Spinner />}
       {children}
     </button>
   );
 }
 
-export function Input({ label, hint, error, className = "", ...rest }) {
+/** Text that acts like a button, for small inline actions. */
+export function TextButton({ className = "", ...rest }) {
   return (
-    <label className="block">
-      {label && (
-        <span className="mb-1.5 block text-xs font-medium text-ink-300">{label}</span>
-      )}
-      <input
-        className={`w-full rounded-lg border bg-ink-850 px-3 py-2 text-sm text-ink-100 placeholder-ink-400 transition-colors focus:border-accent focus:outline-none ${
-          error ? "border-danger" : "border-ink-700"
-        } ${className}`}
-        {...rest}
-      />
-      {error && <span className="mt-1 block text-xs text-danger">{error}</span>}
-      {hint && !error && <span className="mt-1 block text-xs text-ink-400">{hint}</span>}
+    <button
+      type="button"
+      className={`text-muted underline decoration-edge underline-offset-4 transition-colors hover:text-ink disabled:opacity-40 ${className}`}
+      {...rest}
+    />
+  );
+}
+
+/* 16px text on phones is not a style choice: below that, iPhones zoom the
+   whole page in whenever a field is tapped. */
+export const fieldClass =
+  "h-11 w-full min-w-0 rounded-lg border border-edge bg-raised px-3 text-base text-ink placeholder-muted/70 transition-colors outline-none focus:border-ink sm:text-[0.9375rem]";
+
+export function Field({ label, hint, className = "", ...rest }) {
+  return (
+    <label className={`block ${className}`}>
+      <span className="mb-1.5 block text-sm text-muted">{label}</span>
+      <input className={fieldClass} {...rest} />
+      {hint && <span className="mt-1.5 block text-[0.8125rem] text-muted">{hint}</span>}
     </label>
   );
 }
 
-export function Select({ label, children, className = "", ...rest }) {
+export function Select({ label, className = "", children, ...rest }) {
   return (
-    <label className="block">
-      {label && (
-        <span className="mb-1.5 block text-xs font-medium text-ink-300">{label}</span>
-      )}
-      {/* appearance-none drops the browser's own look. Safari otherwise
-          paints a glossy grey control over these colours. It takes the
-          arrow with it, so we draw one. */}
+    <label className={`block ${className}`}>
+      {label && <span className="mb-1.5 block text-sm text-muted">{label}</span>}
       <span className="relative block">
-        <select
-          className={`w-full appearance-none rounded-lg border border-ink-700 bg-ink-850 py-2 pl-3 pr-9 text-sm text-ink-100 focus:border-accent focus:outline-none ${className}`}
-          {...rest}
-        >
+        <select className={`${fieldClass} appearance-none pr-9`} {...rest}>
           {children}
         </select>
         <svg
-          width="14"
-          height="14"
-          viewBox="0 0 24 24"
-          fill="none"
+          viewBox="0 0 12 12"
+          className="pointer-events-none absolute right-3.5 top-1/2 h-3 w-3 -translate-y-1/2 text-muted"
           aria-hidden="true"
-          // Clicks pass through to the select underneath.
-          className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-ink-400"
         >
-          <path
-            d="m6 9 6 6 6-6"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
+          <path d="m2 4 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" />
         </svg>
       </span>
     </label>
   );
 }
 
-export function Spinner({ size = 16, className = "" }) {
+/** A choice between a few short options, such as kg or lb. */
+export function Segmented({ label, options, value, onChange, disabled }) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      className={`animate-spin ${className}`}
-      aria-hidden="true"
-    >
-      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="3" opacity="0.2" />
-      <path
-        d="M21 12a9 9 0 0 0-9-9"
-        stroke="currentColor"
-        strokeWidth="3"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-/**
- * Skeletons rather than a spinner for page-level loading.
- *
- * A block roughly the shape of the incoming content stops the layout
- * jumping when data lands, and makes the wait feel shorter than a
- * spinner in an empty space does.
- */
-export function Skeleton({ className = "" }) {
-  return <div className={`animate-pulse rounded-lg bg-ink-800 ${className}`} />;
-}
-
-export function EmptyState({ icon, title, description, action }) {
-  return (
-    <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
-      {icon && <div className="mb-3 text-ink-600">{icon}</div>}
-      <h3 className="text-sm font-medium text-ink-200">{title}</h3>
-      {description && (
-        <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-ink-400">
-          {description}
-        </p>
-      )}
-      {action && <div className="mt-4">{action}</div>}
+    <div role="group" aria-label={label} className="inline-flex rounded-lg bg-raised p-0.5">
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          disabled={disabled}
+          aria-pressed={option.value === value}
+          onClick={() => onChange(option.value)}
+          className={`h-8 rounded-md px-3 text-sm transition-colors ${
+            option.value === value ? "bg-edge text-ink" : "text-muted hover:text-ink"
+          }`}
+        >
+          {option.label}
+        </button>
+      ))}
     </div>
   );
 }
 
-export function ErrorState({ error, onRetry }) {
+/** A titled section with a rule under the title, as on the Today screen. */
+export function Section({ title, aside, children, className = "" }) {
   return (
-    <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
-      <div className="mb-2 text-danger">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path
-            d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
+    <section className={className}>
+      <div className="flex min-h-9 items-baseline justify-between gap-4 border-b border-rule pb-2.5">
+        <h2 className="text-sm text-muted">{title}</h2>
+        {aside && <div className="text-sm text-muted">{aside}</div>}
       </div>
-      <h3 className="text-sm font-medium text-ink-200">Something went wrong</h3>
-      <p className="mt-1.5 max-w-sm text-xs text-ink-400">
-        {error?.message || "Unknown error"}
-      </p>
+      {children}
+    </section>
+  );
+}
+
+export function PageTitle({ children, note }) {
+  return (
+    <div className="mb-10">
+      <h1 className="display text-[2.5rem] sm:text-[3.5rem]">{children}</h1>
+      {note && <p className="mt-3 max-w-prose text-muted">{note}</p>}
+    </div>
+  );
+}
+
+export function Spinner({ className = "" }) {
+  return (
+    <svg viewBox="0 0 24 24" className={`h-4 w-4 animate-spin ${className}`} aria-hidden="true">
+      <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="2.5" opacity=".25" />
+      <path d="M21 12a9 9 0 0 0-9-9" fill="none" stroke="currentColor" strokeWidth="2.5" />
+    </svg>
+  );
+}
+
+/** Holds the space while something loads for the first time. */
+export function Loading({ label = "Loading", className = "h-40" }) {
+  return (
+    <div className={`flex items-center gap-3 text-sm text-muted ${className}`} role="status">
+      <Spinner />
+      {label}
+    </div>
+  );
+}
+
+/** Something failed. Says what, and offers the way out. */
+export function Problem({ error, onRetry, className = "py-5" }) {
+  return (
+    <div className={`flex flex-wrap items-center gap-x-4 gap-y-2 text-sm ${className}`} role="alert">
+      <span className="text-alert">{error?.message ?? String(error)}</span>
       {onRetry && (
-        <Button variant="secondary" size="sm" className="mt-4" onClick={onRetry}>
+        <Button variant="secondary" size="sm" onClick={onRetry}>
           Try again
         </Button>
       )}
@@ -241,14 +169,43 @@ export function ErrorState({ error, onRetry }) {
   );
 }
 
-export function PageHeader({ title, description, action }) {
+/**
+ * A pop-up form. The native <dialog> element does the hard parts: it traps
+ * focus, closes on Escape, and makes the page behind it inert.
+ */
+export function Dialog({ title, onClose, children }) {
+  const ref = useRef(null);
+
+  useEffect(() => {
+    const dialog = ref.current;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight text-ink-100">{title}</h1>
-        {description && <p className="mt-1 text-sm text-ink-400">{description}</p>}
+    <dialog
+      ref={ref}
+      aria-label={title}
+      // Escape fires "cancel". Stop the browser closing it by itself, so
+      // React stays the one deciding whether the dialog exists.
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      // A click on the backdrop lands on the dialog element itself; a click
+      // inside lands on the form.
+      onClick={(event) => event.target === ref.current && onClose()}
+      className="w-[min(30rem,calc(100vw-1.5rem))] rounded-2xl border border-rule bg-ground p-0 text-ink"
+    >
+      <div className="p-5 sm:p-6">
+        <div className="mb-5 flex items-center justify-between gap-4">
+          <h2 className="text-lg">{title}</h2>
+          <TextButton onClick={onClose} className="text-sm">
+            Close
+          </TextButton>
+        </div>
+        {children}
       </div>
-      {action}
-    </div>
+    </dialog>
   );
 }

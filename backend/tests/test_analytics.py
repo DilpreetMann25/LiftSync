@@ -349,3 +349,43 @@ def test_muscle_volume_excludes_warmups(
     # The 600kg warmup must not appear.
     assert chest["weighted_volume"] == 500.0
     assert chest["working_sets"] == 1
+
+
+# ---------------------------------------------------------------
+# New bests, and the many-lifts view
+# ---------------------------------------------------------------
+def best_flags(client: TestClient, headers: dict) -> list[bool]:
+    """is_best for the first exercise of each workout, oldest first."""
+    summaries = client.get("/api/v1/workouts", headers=headers).json()
+    return [
+        client.get(f"/api/v1/workouts/{w['id']}", headers=headers).json()["exercises"][0][
+            "is_best"
+        ]
+        for w in reversed(summaries)
+    ]
+
+
+def test_matching_an_old_best_is_not_a_new_best(
+    client: TestClient, auth_headers: dict, exercise_ids: dict
+) -> None:
+    """The bug this replaced: a stalled press was marked PR every session."""
+    press = exercise_ids["Overhead Press"]
+    for days_ago, weight in [(28, 57.5), (21, 60), (14, 60), (7, 60)]:
+        log_session(client, auth_headers, press, days_ago=days_ago, weight=weight, reps=5)
+
+    # First session has nothing to beat; the second beats it; the rest tie.
+    assert best_flags(client, auth_headers) == [False, True, False, False]
+
+
+def test_lifts_returns_every_lift_with_its_sessions(
+    client: TestClient, auth_headers: dict, exercise_ids: dict
+) -> None:
+    bench, press = exercise_ids["Barbell Bench Press"], exercise_ids["Overhead Press"]
+    log_session(client, auth_headers, bench, days_ago=10, weight=100, reps=5)
+    log_session(client, auth_headers, bench, days_ago=3, weight=102.5, reps=5)
+    log_session(client, auth_headers, press, days_ago=3, weight=60, reps=5)
+
+    body = client.get("/api/v1/analytics/lifts?weeks=4", headers=auth_headers).json()
+
+    counts = {lift["exercise_name"]: len(lift["points"]) for lift in body}
+    assert counts == {"Barbell Bench Press": 2, "Overhead Press": 1}

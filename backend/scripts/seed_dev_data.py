@@ -22,7 +22,7 @@ trend to find. So this generator encodes specific, detectable stories:
   * Overhead press progresses to 60kg by week 5, then STALLS for the
     final 3 weeks. This is the plateau your AI Coach must detect.
   * Bodyweight drifts 81kg -> 84kg with daily noise.
-  * Protein intake drops hard on weekends (~185g -> ~135g).
+  * Protein intake drops hard on weekends (~185g -> ~130g).
 
 If your Phase 3 analytics cannot find the OHP plateau, the analytics
 are wrong -- because we know it is there.
@@ -113,11 +113,54 @@ MAIN_LIFTS = {
     "Barbell Row", "Romanian Deadlift",
 }
 
-PROTEIN_FOODS = [
-    "Whey Protein Isolate", "Chicken Breast (raw)", "Whole Eggs",
-    "Greek Yogurt (0%)", "Salmon Fillet", "Paneer", "Egg Whites",
+# What each training day is called. Hevy workouts arrive with a title, so
+# the demo's have one too.
+TITLES = {0: "Push", 1: "Pull", 3: "Legs", 5: "Upper"}
+
+# ---------------------------------------------------------------
+# Food
+# ---------------------------------------------------------------
+TARGETS = {"calories": 3000, "protein_g": 180, "carbs_g": 360, "fat_g": 90}
+
+# (meal, [(food, grams), ...]). The day's totals are added up from these,
+# never made up separately: the app shows both, and they have to agree.
+#
+# Weekdays average about 185g of protein, weekends about 130g. That gap is
+# one of the stories the coach is supposed to find.
+WEEKDAY_MEALS: list[dict[str, list[tuple[str, float]]]] = [
+    {
+        "breakfast": [("Oats (dry)", 100), ("Whey Protein Isolate", 40), ("Banana", 120)],
+        "lunch": [("Chicken Breast (raw)", 220), ("White Rice (cooked)", 350), ("Olive Oil", 15)],
+        "snack": [("Greek Yogurt (0%)", 250), ("Almonds", 40)],
+        "dinner": [("Salmon Fillet", 170), ("White Rice (cooked)", 350), ("Olive Oil", 10)],
+    },
+    {
+        "breakfast": [("Whole Eggs", 180), ("Oats (dry)", 90), ("Milk (2%)", 300)],
+        "lunch": [("Chicken Breast (raw)", 250), ("White Rice (cooked)", 400), ("Olive Oil", 15)],
+        "snack": [("Whey Protein Isolate", 40), ("Banana", 240)],
+        "dinner": [("Paneer", 130), ("Lentils (cooked)", 250), ("White Rice (cooked)", 300)],
+    },
+    {
+        "breakfast": [("Egg Whites", 200), ("Whole Eggs", 100), ("Oats (dry)", 100)],
+        "lunch": [("Paneer", 130), ("White Rice (cooked)", 350)],
+        "snack": [("Whey Protein Isolate", 40), ("Peanut Butter", 40), ("Banana", 240)],
+        "dinner": [("Chicken Breast (raw)", 230), ("White Rice (cooked)", 400), ("Olive Oil", 15)],
+    },
 ]
-CARB_FOODS = ["White Rice (cooked)", "Oats (dry)", "Banana"]
+WEEKEND_MEALS: list[dict[str, list[tuple[str, float]]]] = [
+    {
+        "breakfast": [("Oats (dry)", 100), ("Peanut Butter", 60), ("Banana", 240)],
+        "lunch": [("Paneer", 180), ("White Rice (cooked)", 380)],
+        "snack": [("Almonds", 50), ("Banana", 120)],
+        "dinner": [("Lentils (cooked)", 350), ("White Rice (cooked)", 380), ("Olive Oil", 12)],
+    },
+    {
+        "breakfast": [("Whole Eggs", 150), ("Milk (2%)", 400), ("Oats (dry)", 90)],
+        "lunch": [("Lentils (cooked)", 300), ("White Rice (cooked)", 420), ("Olive Oil", 12)],
+        "snack": [("Peanut Butter", 50), ("Banana", 240)],
+        "dinner": [("Paneer", 170), ("White Rice (cooked)", 420), ("Olive Oil", 15)],
+    },
+]
 
 
 def round_to_plate(kg: float) -> float:
@@ -172,11 +215,14 @@ def main() -> None:
 
         cur.execute(
             """
-            INSERT INTO users (email, password_hash, display_name, height_cm, units)
-            VALUES (%s, %s, %s, %s, 'metric')
+            INSERT INTO users
+                (email, password_hash, display_name, height_cm, units,
+                 target_calories, target_protein_g, target_carbs_g, target_fat_g)
+            VALUES (%s, %s, %s, %s, 'metric', %s, %s, %s, %s)
             RETURNING id;
             """,
-            (DEMO_EMAIL, hash_password(DEMO_PASSWORD), "Demo Lifter", 178.0),
+            (DEMO_EMAIL, hash_password(DEMO_PASSWORD), "Demo Lifter", 178.0,
+             *TARGETS.values()),
         )
         user_id = cur.fetchone()[0]
 
@@ -184,8 +230,14 @@ def main() -> None:
         cur.execute("SELECT name, id FROM exercises WHERE created_by_user_id IS NULL;")
         exercise_ids = dict(cur.fetchall())
 
-        cur.execute("SELECT name, id FROM food_items WHERE created_by_user_id IS NULL;")
-        food_ids = dict(cur.fetchall())
+        cur.execute(
+            """
+            SELECT name, id, calories_per_100g, protein_per_100g,
+                   carbs_per_100g, fat_per_100g
+            FROM food_items WHERE created_by_user_id IS NULL;
+            """
+        )
+        foods = {name: (food_id, macros) for name, food_id, *macros in cur.fetchall()}
 
         # Fail loudly and EARLY if reference data is absent. The
         # tempting alternative -- skipping anything not found -- would
@@ -193,7 +245,15 @@ def main() -> None:
         # nothing. A seed script that lies to you is worse than one
         # that crashes.
         missing = [n for n in PROGRESSION if n not in exercise_ids]
-        missing += [f for f in PROTEIN_FOODS + CARB_FOODS if f not in food_ids]
+        missing += sorted(
+            {
+                food
+                for menu in WEEKDAY_MEALS + WEEKEND_MEALS
+                for items in menu.values()
+                for food, _ in items
+                if food not in foods
+            }
+        )
         if missing:
             raise SystemExit(
                 f"Reference data missing from the database: {missing}\n"
@@ -217,8 +277,9 @@ def main() -> None:
             # ---------- workouts ----------
             if day.weekday() in SPLIT and random.random() > 0.05:  # ~5% missed
                 cur.execute(
-                    "INSERT INTO workouts (user_id, performed_on) VALUES (%s, %s) RETURNING id;",
-                    (user_id, day),
+                    "INSERT INTO workouts (user_id, performed_on, title) "
+                    "VALUES (%s, %s, %s) RETURNING id;",
+                    (user_id, day, TITLES[day.weekday()]),
                 )
                 workout_id = cur.fetchone()[0]
                 n_workouts += 1
@@ -261,37 +322,38 @@ def main() -> None:
                 )
 
             # ---------- nutrition ----------
-            weekend = day.weekday() >= 5
-            protein = max(60.0, random.gauss(135 if weekend else 185, 15))
-            calories = max(1500.0, random.gauss(3400 if weekend else 2950, 200))
-            fat = max(30.0, random.gauss(95 if weekend else 80, 12))
-            carbs = max(50.0, (calories - protein * 4 - fat * 9) / 4)
+            menu = random.choice(WEEKEND_MEALS if day.weekday() >= 5 else WEEKDAY_MEALS)
+            # A bit more or less every day, like real portions.
+            appetite = random.uniform(0.9, 1.1)
+
+            entries = []
+            totals = [0.0, 0.0, 0.0, 0.0]  # calories, protein, carbs, fat
+            for meal, items in menu.items():
+                for food, grams in items:
+                    food_id, macros = foods[food]
+                    quantity = round(grams * appetite / 5) * 5
+                    entries.append((food_id, quantity, meal))
+                    for i, per_100g in enumerate(macros):
+                        totals[i] += quantity * float(per_100g) / 100
 
             cur.execute(
                 """
                 INSERT INTO nutrition_logs
                     (user_id, logged_on, calories, protein_g, carbs_g, fat_g)
                 VALUES (%s, %s, %s, %s, %s, %s)
-                ON CONFLICT (user_id, logged_on) DO NOTHING
                 RETURNING id;
                 """,
-                (user_id, day, int(calories), round(protein, 2),
-                 round(carbs, 2), round(fat, 2)),
+                (user_id, day, round(totals[0]), *(round(t, 2) for t in totals[1:])),
             )
-            row = cur.fetchone()
-
-            if row:
-                log_id = row[0]
-                foods = random.sample(PROTEIN_FOODS, 3) + random.sample(CARB_FOODS, 1)
-                for food in foods:
-                    cur.execute(
-                        """
-                        INSERT INTO nutrition_entries
-                            (nutrition_log_id, food_item_id, quantity_g)
-                        VALUES (%s, %s, %s);
-                        """,
-                        (log_id, food_ids[food], round(random.uniform(80, 300), 2)),
-                    )
+            log_id = cur.fetchone()[0]
+            cur.executemany(
+                """
+                INSERT INTO nutrition_entries
+                    (nutrition_log_id, food_item_id, quantity_g, meal)
+                VALUES (%s, %s, %s, %s);
+                """,
+                [(log_id, *entry) for entry in entries],
+            )
 
         conn.commit()
 

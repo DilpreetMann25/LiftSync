@@ -1,413 +1,380 @@
 /**
- * Workout logger.
+ * Log a workout by hand, for the days Hevy didn't see.
  *
- * Design constraint that shaped everything here: this gets used
- * standing in a gym, one-handed, between sets. So new sets copy the
- * previous set's weight and reps (you usually repeat them), controls
- * are large enough to hit without aiming, and the running volume
- * total updates as you type.
+ * Built to be used standing up, one-handed, between sets. So a new set
+ * copies the one above it, every target is thumb-sized, and nothing typed
+ * here is ever lost: it is saved on this device after every change, until
+ * the workout is saved or thrown away.
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router";
+import { Page } from "../components/Shell";
+import { Button, Field, PageTitle, Problem, Select, TextButton, fieldClass } from "../components/ui";
+import { useAuth } from "../context/AuthContext";
+import { useUnits } from "../context/useUnits";
 import { api } from "../lib/api";
+import { isISODate, todayISO } from "../lib/dates";
+import { plural, whole } from "../lib/format";
+import { KG_PER_LB } from "../lib/units";
 import { useApi } from "../lib/useApi";
-import { useUnits } from "../lib/units";
-import { todayISO, volume } from "../lib/format";
-import {
-  Badge,
-  Button,
-  Card,
-  CardHeader,
-  EmptyState,
-  Input,
-  PageHeader,
-  Select,
-  Skeleton,
-} from "../components/ui";
 
-const emptySet = (previous) => ({
-  // Carry the last set forward: straight sets are the common case, so
-  // repeating them should take zero taps.
-  // In whatever unit is on screen; converted to kg on save.
+/** Straight sets are the common case, so repeating one takes no typing. */
+const nextSet = (previous) => ({
   weight: previous?.weight ?? "",
   exactKg: previous?.exactKg ?? null,
   reps: previous?.reps ?? "",
   rpe: "",
-  is_warmup: false,
+  warmup: false,
 });
 
+const emptyDraft = (date = todayISO()) => ({ date, notes: "", unit: null, blocks: [] });
+
+function loadDraft(key, date) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key));
+    return saved?.blocks?.length || saved?.notes ? saved : emptyDraft(date);
+  } catch {
+    return emptyDraft(date); // unreadable or blocked storage: just start fresh
+  }
+}
+
+/** Our word for it, and Hevy's. A blank weight is normal on these. */
+const NO_WEIGHT_NEEDED = ["bodyweight", "none"];
+
+/** What stops this set being saved, in words, or null if nothing does. */
+function problemWith(set, needsWeight) {
+  // Untouched rows are skipped, not complained about.
+  if (set.weight === "" && set.reps === "") return null;
+  if (set.weight === "" && needsWeight) return "needs a weight. Use 0 for bodyweight.";
+  if (!(Number(set.reps) > 0)) return "needs reps.";
+  return null;
+}
+
 export default function LogWorkout() {
+  const { user } = useAuth();
+  const units = useUnits();
   const navigate = useNavigate();
   const exercises = useApi(() => api.exercises(), []);
 
-  const [performedOn, setPerformedOn] = useState(todayISO());
-  const [notes, setNotes] = useState("");
-  const [blocks, setBlocks] = useState([]);
-  const [picker, setPicker] = useState("");
+  // Arriving from a past day on Today starts on that day. A workout already
+  // half typed keeps its own.
+  const [params] = useSearchParams();
+  const asked = params.get("day");
+  const startDay = isISODate(asked) && asked < todayISO() ? asked : undefined;
+
+  const draftKey = `liftsync_draft_${user.id}`;
+  const [draft, setDraft] = useState(() => {
+    const loaded = loadDraft(draftKey, startDay);
+    return { ...loaded, unit: loaded.unit ?? units.unit };
+  });
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
+  const saved = useRef(false);
 
-  // Switching units mid-session has to convert what is already typed.
-  // Otherwise 60 kg would quietly become 60 lb. The unrounded value is
-  // kept in exactKg, because the box shows one decimal: without it, 135 lb
-  // switched to kg and back came out as 134.9.
-  const units = useUnits();
-  const typedIn = useRef(units);
   useEffect(() => {
-    const before = typedIn.current;
-    if (before.unit === units.unit) return;
-    typedIn.current = units;
+    if (saved.current) return;
+    try {
+      localStorage.setItem(draftKey, JSON.stringify(draft));
+    } catch {
+      // Storage full or blocked. The form still works, it just isn't kept.
+    }
+  }, [draft, draftKey]);
 
-    const convert = (set) => {
-      if (set.weight === "") return set;
-      const exactKg = set.exactKg ?? before.toKg(set.weight);
-      return { ...set, exactKg, weight: String(Number(units.fromKg(exactKg).toFixed(1))) };
-    };
-    setBlocks((prev) =>
-      prev.map((block) => ({
+  // Switching kg/lb has to convert what is already typed, or 60 kg quietly
+  // becomes 60 lb. The exact value is kept beside the rounded one on screen:
+  // without it, 135 lb switched to kg and back came out as 134.9.
+  useEffect(() => {
+    if (draft.unit === units.unit) return;
+    const fromDraftUnit = (value) => (draft.unit === "lb" ? value * KG_PER_LB : value);
+    setDraft((d) => ({
+      ...d,
+      unit: units.unit,
+      blocks: d.blocks.map((block) => ({
         ...block,
-        sets: block.sets.map(convert),
-      }))
-    );
-  }, [units]);
+        sets: block.sets.map((set) => {
+          if (set.weight === "") return set;
+          const exactKg = set.exactKg ?? fromDraftUnit(Number(set.weight));
+          return { ...set, exactKg, weight: units.figure(exactKg) };
+        }),
+      })),
+    }));
+  }, [draft.unit, units]);
+
+  // Every change goes through these two, and both build new objects. React
+  // compares references to decide what to redraw, so editing one in place
+  // would change the data without the screen ever noticing.
+  const editBlock = (key, change) =>
+    setDraft((d) => ({ ...d, blocks: d.blocks.map((b) => (b.key === key ? change(b) : b)) }));
+  const editSet = (key, index, changes) =>
+    editBlock(key, (block) => ({
+      ...block,
+      sets: block.sets.map((set, i) => (i === index ? { ...set, ...changes } : set)),
+    }));
 
   function addExercise(id) {
-    const exercise = exercises.data?.find((e) => String(e.id) === String(id));
+    const exercise = exercises.data?.find((e) => String(e.id) === id);
     if (!exercise) return;
-
-    setBlocks((prev) => [
-      ...prev,
-      { key: crypto.randomUUID(), exercise, sets: [emptySet()] },
-    ]);
-    setPicker("");
+    const { name, equipment } = exercise;
+    setDraft((d) => ({
+      ...d,
+      blocks: [
+        ...d.blocks,
+        // Not crypto.randomUUID(): browsers only allow that over HTTPS, so
+        // it breaks when testing from a phone on the local network.
+        { key: `${id}-${Date.now()}`, exercise: { id: exercise.id, name, equipment }, sets: [nextSet()] },
+      ],
+    }));
   }
 
-  // All these updaters build new arrays rather than mutating. React
-  // decides whether to re-render by comparing references, so pushing
-  // into an existing array would change the data without the screen
-  // ever updating.
-  const updateSet = (blockKey, index, field, value) =>
-    setBlocks((prev) =>
-      prev.map((block) =>
-        block.key !== blockKey
-          ? block
-          : {
-              ...block,
-              sets: block.sets.map((set, i) =>
-                i === index
-                  ? // Typing a new weight replaces the remembered exact one.
-                    { ...set, [field]: value, ...(field === "weight" && { exactKg: null }) }
-                  : set
-              ),
-            }
-      )
-    );
-
-  const addSet = (blockKey) =>
-    setBlocks((prev) =>
-      prev.map((block) =>
-        block.key !== blockKey
-          ? block
-          : { ...block, sets: [...block.sets, emptySet(block.sets.at(-1))] }
-      )
-    );
-
-  const removeSet = (blockKey, index) =>
-    setBlocks((prev) =>
-      prev.map((block) =>
-        block.key !== blockKey
-          ? block
-          : { ...block, sets: block.sets.filter((_, i) => i !== index) }
-      )
-    );
-
-  const removeBlock = (blockKey) =>
-    setBlocks((prev) => prev.filter((block) => block.key !== blockKey));
-
-  /** Working-set volume, matching how the backend computes it. */
-  const totalVolume = useMemo(
-    () =>
-      blocks.reduce(
-        (sum, block) =>
-          sum +
-          block.sets.reduce(
-            (blockSum, set) =>
-              set.is_warmup
-                ? blockSum
-                : blockSum + (Number(set.weight) || 0) * (Number(set.reps) || 0),
-            0
-          ),
-        0
-      ),
-    [blocks]
-  );
-
-  const workingSets = blocks.reduce(
-    (n, block) => n + block.sets.filter((s) => !s.is_warmup).length,
-    0
-  );
+  const totals = useMemo(() => {
+    const working = draft.blocks
+      .flatMap((block) => block.sets)
+      .filter((set) => !set.warmup && Number(set.reps) > 0);
+    return {
+      sets: working.length,
+      volume: working.reduce((sum, set) => sum + (Number(set.weight) || 0) * Number(set.reps), 0),
+    };
+  }, [draft.blocks]);
 
   async function save() {
     setError(null);
 
-    // Drop incomplete sets rather than sending them. The API would
-    // reject reps: 0 with a 422, and "you left a row blank" is not
-    // worth surfacing as a validation failure.
+    for (const { exercise, sets } of draft.blocks) {
+      const needsWeight = !NO_WEIGHT_NEEDED.includes(exercise.equipment);
+      const problems = sets.map((set) => problemWith(set, needsWeight));
+      const index = problems.findIndex(Boolean);
+      if (index >= 0) {
+        setError(`Set ${index + 1} of ${exercise.name} ${problems[index]}`);
+        return;
+      }
+    }
+
     const payload = {
-      performed_on: performedOn,
-      notes: notes || null,
-      exercises: blocks
-        .map((block) => ({
-          exercise_id: block.exercise.id,
-          sets: block.sets
-            .filter((set) => Number(set.weight) >= 0 && Number(set.reps) > 0)
+      performed_on: draft.date,
+      notes: draft.notes.trim() || null,
+      exercises: draft.blocks
+        .map(({ exercise, sets }) => ({
+          exercise_id: exercise.id,
+          sets: sets
+            .filter((set) => Number(set.reps) > 0)
             .map((set) => ({
-              weight_kg: set.exactKg ?? units.toKg(set.weight),
+              weight_kg: set.exactKg ?? units.toKg(set.weight || 0),
               reps: Number(set.reps),
-              rpe: set.rpe ? Number(set.rpe) : null,
-              is_warmup: set.is_warmup,
+              rpe: set.rpe === "" ? null : Number(set.rpe),
+              is_warmup: set.warmup,
             })),
         }))
         .filter((block) => block.sets.length > 0),
     };
 
     if (!payload.exercises.length) {
-      setError("Add at least one exercise with a completed set.");
+      setError("Fill in at least one set first.");
       return;
     }
 
     setSaving(true);
     try {
       await api.createWorkout(payload);
-      navigate("/");
+      saved.current = true; // stops the effect above writing the draft back
+      localStorage.removeItem(draftKey);
+      navigate(draft.date === todayISO() ? "/" : `/?day=${draft.date}`);
     } catch (err) {
-      setError(err.message);
-    } finally {
+      setError(err);
       setSaving(false);
     }
   }
 
+  const hasBlocks = draft.blocks.length > 0;
+
   return (
-    <div className="animate-fade-up">
-      <PageHeader
-        title="Log a workout"
-        description="Add exercises in the order you performed them."
-        action={
-          <div className="flex items-center gap-3">
-            <div className="text-right">
-              <div className="text-[11px] uppercase tracking-widest text-ink-400">
-                Volume
-              </div>
-              <div className="tnum text-lg font-semibold text-accent">
-                {volume(totalVolume)} {units.unit}
-              </div>
-            </div>
-            <Button size="lg" onClick={save} loading={saving} disabled={!workingSets}>
-              Save workout
-            </Button>
-          </div>
+    <Page className="!max-w-3xl">
+      <PageTitle
+        note={
+          <>
+            Food and bodyweight are logged on <NoteLink to="/">Today</NoteLink>. If you train with Hevy,{" "}
+            <NoteLink to="/hevy">sync it</NoteLink> and your workouts arrive by themselves.
+          </>
         }
-      />
+      >
+        Log a workout
+      </PageTitle>
 
-      <Card className="mb-5">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Input
-            label="Date"
-            type="date"
-            value={performedOn}
-            onChange={(e) => setPerformedOn(e.target.value)}
-            max={todayISO()}
+      <div className="grid gap-4 sm:grid-cols-[12rem_1fr]">
+        <Field
+          label="Day"
+          type="date"
+          value={draft.date}
+          max={todayISO()}
+          onChange={(e) => e.target.value && setDraft({ ...draft, date: e.target.value })}
+        />
+        <Field
+          label="Notes"
+          value={draft.notes}
+          onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
+        />
+      </div>
+
+      <div className="mt-10 space-y-10">
+        {draft.blocks.map((block) => (
+          <Block
+            key={block.key}
+            block={block}
+            unit={units.unit}
+            onSet={(index, changes) => editSet(block.key, index, changes)}
+            onAddSet={() =>
+              editBlock(block.key, (b) => ({ ...b, sets: [...b.sets, nextSet(b.sets.at(-1))] }))
+            }
+            onRemoveSet={(index) =>
+              editBlock(block.key, (b) => ({ ...b, sets: b.sets.filter((_, i) => i !== index) }))
+            }
+            onRemove={() =>
+              setDraft((d) => ({ ...d, blocks: d.blocks.filter((b) => b.key !== block.key) }))
+            }
           />
-          <Input
-            label="Notes"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder="Felt strong, slept well…"
-          />
-        </div>
-      </Card>
-
-      {error && (
-        <div
-          className="mb-5 rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger"
-          role="alert"
-        >
-          {error}
-        </div>
-      )}
-
-      <div className="space-y-4">
-        {blocks.map((block, blockIndex) => (
-          <Card key={block.key} padded={false}>
-            <div className="flex items-center justify-between border-b border-ink-800 px-5 py-3.5">
-              <div className="flex items-center gap-2.5">
-                <span className="tnum flex h-6 w-6 items-center justify-center rounded-md bg-ink-800 text-xs text-ink-400">
-                  {blockIndex + 1}
-                </span>
-                <span className="text-sm font-medium text-ink-100">
-                  {block.exercise.name}
-                </span>
-                <Badge>{block.exercise.category}</Badge>
-              </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => removeBlock(block.key)}
-                aria-label={`Remove ${block.exercise.name}`}
-              >
-                Remove
-              </Button>
-            </div>
-
-            <div className="px-5 py-4">
-              <div className="mb-2 hidden grid-cols-[2rem_1fr_1fr_1fr_auto_2rem] gap-3 text-[11px] uppercase tracking-widest text-ink-400 sm:grid">
-                <span>Set</span>
-                <span>Weight ({units.unit})</span>
-                <span>Reps</span>
-                <span>RPE</span>
-                <span>Warmup</span>
-                <span />
-              </div>
-
-              <div className="space-y-2">
-                {block.sets.map((set, index) => (
-                  <div
-                    key={index}
-                    className="grid grid-cols-2 items-center gap-3 sm:grid-cols-[2rem_1fr_1fr_1fr_auto_2rem]"
-                  >
-                    <span className="tnum text-xs text-ink-400">{index + 1}</span>
-
-                    <input
-                      type="number"
-                      inputMode="decimal"
-                      step="0.5"
-                      value={set.weight}
-                      onChange={(e) =>
-                        updateSet(block.key, index, "weight", e.target.value)
-                      }
-                      placeholder={units.unit === "lb" ? "135" : "60"}
-                      className="tnum rounded-lg border border-ink-700 bg-ink-850 px-3 py-2 text-sm focus:border-accent focus:outline-none"
-                    />
-
-                    <input
-                      type="number"
-                      inputMode="numeric"
-                      value={set.reps}
-                      onChange={(e) => updateSet(block.key, index, "reps", e.target.value)}
-                      placeholder="5"
-                      className="tnum rounded-lg border border-ink-700 bg-ink-850 px-3 py-2 text-sm focus:border-accent focus:outline-none"
-                    />
-
-                    <input
-                      type="number"
-                      inputMode="decimal"
-                      step="0.5"
-                      min="1"
-                      max="10"
-                      value={set.rpe}
-                      onChange={(e) => updateSet(block.key, index, "rpe", e.target.value)}
-                      placeholder="8"
-                      className="tnum rounded-lg border border-ink-700 bg-ink-850 px-3 py-2 text-sm focus:border-accent focus:outline-none"
-                    />
-
-                    <label className="flex items-center gap-2 text-xs text-ink-400">
-                      <input
-                        type="checkbox"
-                        checked={set.is_warmup}
-                        onChange={(e) =>
-                          updateSet(block.key, index, "is_warmup", e.target.checked)
-                        }
-                        className="h-4 w-4 rounded border-ink-600 bg-ink-850 accent-accent"
-                      />
-                      <span className="sm:hidden">Warmup</span>
-                    </label>
-
-                    <button
-                      onClick={() => removeSet(block.key, index)}
-                      disabled={block.sets.length === 1}
-                      className="rounded-lg p-1.5 text-ink-400 transition-colors hover:bg-ink-800 hover:text-danger disabled:opacity-30"
-                      aria-label={`Remove set ${index + 1}`}
-                    >
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
-                        <path
-                          d="M5 12h14"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                        />
-                      </svg>
-                    </button>
-                  </div>
-                ))}
-              </div>
-
-              <Button
-                variant="ghost"
-                size="sm"
-                className="mt-3"
-                onClick={() => addSet(block.key)}
-              >
-                + Add set
-              </Button>
-            </div>
-          </Card>
         ))}
       </div>
 
-      <Card className="mt-4">
-        {exercises.loading ? (
-          <Skeleton className="h-10 w-full" />
-        ) : blocks.length === 0 ? (
-          <EmptyState
-            title="Nothing added yet"
-            description="Pick your first exercise to start the session."
-            action={
-              <div className="w-64">
-                <Select value={picker} onChange={(e) => addExercise(e.target.value)}>
-                  <option value="">Choose an exercise…</option>
-                  {exercises.data?.map((exercise) => (
-                    <option key={exercise.id} value={exercise.id}>
-                      {exercise.name}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-            }
-          />
+      <div className="mt-10">
+        {exercises.error ? (
+          <Problem error={exercises.error} onRetry={exercises.refresh} />
         ) : (
-          <div className="sm:max-w-xs">
-            <Select
-              label="Add another exercise"
-              value={picker}
-              onChange={(e) => addExercise(e.target.value)}
-            >
-              <option value="">Choose an exercise…</option>
-              {exercises.data?.map((exercise) => (
-                <option key={exercise.id} value={exercise.id}>
-                  {exercise.name}
-                </option>
-              ))}
-            </Select>
-          </div>
+          <Select
+            label={hasBlocks ? "Add another exercise" : "First exercise"}
+            value=""
+            onChange={(e) => addExercise(e.target.value)}
+            disabled={!exercises.data}
+          >
+            <option value="">{exercises.data ? "Choose an exercise" : "Loading exercises"}</option>
+            {exercises.data?.map((exercise) => (
+              <option key={exercise.id} value={exercise.id}>
+                {exercise.name}
+              </option>
+            ))}
+          </Select>
         )}
-      </Card>
+      </div>
 
-      {workingSets > 0 && (
-        <div className="mt-5 flex items-center justify-between rounded-xl border border-ink-800 bg-ink-900 px-5 py-4">
-          <div className="text-sm text-ink-400">
-            <span className="tnum font-medium text-ink-100">{workingSets}</span> working
-            sets ·{" "}
-            <span className="tnum font-medium text-accent">
-              {volume(totalVolume)} {units.unit}
-            </span>{" "}
-            total
+      {hasBlocks && (
+        <div className="sticky bottom-0 -mx-5 mt-10 border-t border-rule bg-ground px-5 py-4 sm:mx-0 sm:px-0">
+          {error && <Problem error={error} className="pb-3" />}
+          <div className="flex items-center justify-between gap-4">
+            <p className="tnum text-sm text-muted">
+              {plural(totals.sets, "working set")}
+              {totals.volume > 0 && `, ${whole(totals.volume)} ${units.unit}`}
+            </p>
+            <Button size="lg" onClick={save} loading={saving}>
+              Save workout
+            </Button>
           </div>
-          <Button size="lg" onClick={save} loading={saving}>
-            Save workout
-          </Button>
         </div>
       )}
-    </div>
+
+      {hasBlocks && (
+        <p className="mt-2 text-sm text-muted">
+          Kept on this device until you save.{" "}
+          <TextButton onClick={() => setDraft({ ...emptyDraft(), unit: units.unit })}>Start over</TextButton>
+        </p>
+      )}
+    </Page>
+  );
+}
+
+const NoteLink = (props) => (
+  <Link className="text-ink underline decoration-edge underline-offset-4 hover:decoration-ink" {...props} />
+);
+
+const COLUMNS = "grid grid-cols-[1.25rem_1.3fr_1fr_1fr_2.75rem_2.25rem] items-center gap-2 sm:gap-3";
+
+function Block({ block, unit, onSet, onAddSet, onRemoveSet, onRemove }) {
+  const { exercise, sets } = block;
+  return (
+    <section>
+      <div className="flex items-baseline justify-between gap-4 border-b border-rule pb-2.5">
+        <h2 className="text-[1.0625rem]">{exercise.name}</h2>
+        <TextButton onClick={onRemove} className="text-sm" aria-label={`Remove ${exercise.name}`}>
+          Remove
+        </TextButton>
+      </div>
+
+      {/* Headings at every width. The old phone layout hid them, leaving
+          three unlabelled boxes per set. */}
+      <div className={`${COLUMNS} pb-1.5 pt-3 text-[0.8125rem] text-muted`} aria-hidden="true">
+        <span />
+        <span>Weight, {unit}</span>
+        <span>Reps</span>
+        <span>RPE</span>
+        <span className="text-center">Warm</span>
+        <span />
+      </div>
+
+      <ol className="space-y-2">
+        {sets.map((set, index) => {
+          const about = `${exercise.name}, set ${index + 1}`;
+          const number = `${fieldClass} tnum px-2.5 sm:px-3`;
+          return (
+            <li key={index} className={COLUMNS}>
+              <span className="tnum text-sm text-muted">{index + 1}</span>
+              <input
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="any"
+                aria-label={`Weight in ${unit}. ${about}`}
+                className={number}
+                value={set.weight}
+                // A newly typed weight replaces the remembered exact one.
+                onChange={(e) => onSet(index, { weight: e.target.value, exactKg: null })}
+              />
+              <input
+                type="number"
+                inputMode="numeric"
+                min="1"
+                max="100"
+                aria-label={`Reps. ${about}`}
+                className={number}
+                value={set.reps}
+                onChange={(e) => onSet(index, { reps: e.target.value })}
+              />
+              <input
+                type="number"
+                inputMode="decimal"
+                min="1"
+                max="10"
+                step="0.5"
+                aria-label={`Effort out of 10, optional. ${about}`}
+                className={number}
+                value={set.rpe}
+                onChange={(e) => onSet(index, { rpe: e.target.value })}
+              />
+              <label className="flex h-11 cursor-pointer items-center justify-center">
+                <input
+                  type="checkbox"
+                  aria-label={`Warm-up. ${about}`}
+                  className="h-5 w-5 accent-ink"
+                  checked={set.warmup}
+                  onChange={(e) => onSet(index, { warmup: e.target.checked })}
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => onRemoveSet(index)}
+                disabled={sets.length === 1}
+                aria-label={`Remove ${about}`}
+                className="flex h-11 items-center justify-center rounded-lg text-muted transition-colors hover:text-ink disabled:opacity-25"
+              >
+                <svg viewBox="0 0 12 12" className="h-3 w-3" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                  <path d="m2 2 8 8M10 2l-8 8" />
+                </svg>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+
+      <Button variant="secondary" size="md" className="mt-3" onClick={onAddSet}>
+        Add set
+      </Button>
+    </section>
   );
 }

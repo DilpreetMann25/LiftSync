@@ -24,6 +24,8 @@ It degrades above ~10 reps, where it starts overestimating. Fine for
 strength work; treat a 20-rep set's e1RM with suspicion.
 """
 
+from datetime import date
+
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
@@ -98,6 +100,87 @@ def exercise_progression(
     ).mappings().all()
 
     return [dict(row) for row in rows]
+
+
+def lift_histories(conn: Connection, user_id: int, weeks: int) -> list[dict]:
+    """Every lift trained in the window, with one point per session.
+
+    One query for all of them. Asking for each lift's progression
+    separately would be forty requests for someone with a real Hevy
+    history -- the N+1 problem again, just over HTTP.
+    """
+    rows = conn.execute(
+        text(
+            f"""
+            SELECT s.exercise_id,
+                   s.exercise_name,
+                   s.category::text        AS category,
+                   e.equipment,
+                   s.performed_on,
+                   ROUND(MAX({E1RM}), 1)   AS e1rm,
+                   MAX(s.weight_kg)        AS top_weight,
+                   MAX(s.reps)             AS top_reps,
+                   MIN(s.assistance_kg)    AS assistance
+            FROM v_set_details s
+            JOIN exercises e ON e.id = s.exercise_id
+            WHERE s.user_id = :user_id
+              AND NOT s.is_warmup
+              AND s.performed_on >= CURRENT_DATE - make_interval(weeks => :weeks)
+            GROUP BY s.exercise_id, s.exercise_name, s.category, e.equipment, s.performed_on
+            ORDER BY s.exercise_name, s.exercise_id, s.performed_on;
+            """
+        ),
+        {"user_id": user_id, "weeks": weeks},
+    ).mappings().all()
+
+    lifts: dict[int, dict] = {}
+    for row in rows:
+        lift = lifts.setdefault(
+            row["exercise_id"],
+            {
+                "exercise_id": row["exercise_id"],
+                "exercise_name": row["exercise_name"],
+                "category": row["category"],
+                "equipment": row["equipment"],
+                "points": [],
+            },
+        )
+        lift["points"].append(dict(row))
+    return list(lifts.values())
+
+
+def new_bests(conn: Connection, user_id: int, workout_id: int, performed_on: date) -> set[int]:
+    """Which exercises in this workout beat everything before that day.
+
+    Strictly greater. Matching an old best is not a new one: with >=, a
+    lift stuck at the same weight for a month would be congratulated every
+    single session.
+
+    A lift's first ever session has nothing to beat. MAX over no rows is
+    NULL, and "x > NULL" is not true, so it drops out by itself.
+    """
+    return set(
+        conn.execute(
+            text(
+                f"""
+                SELECT exercise_id
+                FROM v_set_details
+                WHERE user_id = :user_id
+                  AND NOT is_warmup
+                  AND weight_kg > 0
+                  AND performed_on <= :performed_on
+                  AND exercise_id IN (
+                      SELECT exercise_id FROM workout_exercises
+                      WHERE workout_id = :workout_id
+                  )
+                GROUP BY exercise_id
+                HAVING MAX({E1RM}) FILTER (WHERE performed_on = :performed_on)
+                     > MAX({E1RM}) FILTER (WHERE performed_on < :performed_on);
+                """
+            ),
+            {"user_id": user_id, "workout_id": workout_id, "performed_on": performed_on},
+        ).scalars().all()
+    )
 
 
 def detect_plateaus(

@@ -19,6 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
+from app import analytics
 from app.db import get_connection
 from app.dependencies import get_current_user
 from app.schemas import WorkoutIn, WorkoutOut, WorkoutSummary
@@ -38,7 +39,9 @@ def _load_workout(conn: Connection, workout_id: int, user_id: int) -> dict | Non
     workout = conn.execute(
         text(
             """
-            SELECT id, performed_on, notes
+            SELECT id, performed_on, title, source, notes,
+                   ROUND(EXTRACT(EPOCH FROM ended_at - started_at) / 60)::int
+                       AS duration_minutes
             FROM workouts
             WHERE id = :workout_id AND user_id = :user_id;
             """
@@ -63,6 +66,7 @@ def _load_workout(conn: Connection, workout_id: int, user_id: int) -> dict | Non
                    s.id             AS set_id,
                    s.set_number,
                    s.weight_kg,
+                   s.assistance_kg,
                    s.reps,
                    s.rpe,
                    s.is_warmup,
@@ -76,6 +80,8 @@ def _load_workout(conn: Connection, workout_id: int, user_id: int) -> dict | Non
         ),
         {"workout_id": workout_id},
     ).mappings().all()
+
+    bests = analytics.new_bests(conn, user_id, workout_id, workout["performed_on"])
 
     # Flat rows -> nested structure. Dict keyed by workout_exercise id
     # preserves insertion order (guaranteed in Python 3.7+), and the
@@ -93,6 +99,7 @@ def _load_workout(conn: Connection, workout_id: int, user_id: int) -> dict | Non
                 "order_index": row["order_index"],
                 "superset_group": row["superset_group"],
                 "notes": row["we_notes"],
+                "is_best": row["exercise_id"] in bests,
                 "sets": [],
             }
 
@@ -102,6 +109,7 @@ def _load_workout(conn: Connection, workout_id: int, user_id: int) -> dict | Non
                     "id": row["set_id"],
                     "set_number": row["set_number"],
                     "weight_kg": float(row["weight_kg"]),
+                    "assistance_kg": float(row["assistance_kg"]),
                     "reps": row["reps"],
                     "rpe": float(row["rpe"]) if row["rpe"] is not None else None,
                     "is_warmup": row["is_warmup"],
@@ -114,6 +122,9 @@ def _load_workout(conn: Connection, workout_id: int, user_id: int) -> dict | Non
     return {
         "id": workout["id"],
         "performed_on": workout["performed_on"],
+        "title": workout["title"],
+        "source": workout["source"],
+        "duration_minutes": workout["duration_minutes"],
         "notes": workout["notes"],
         "total_volume_kg": round(total_volume, 2),
         "exercises": list(exercises.values()),
@@ -255,6 +266,8 @@ def list_workouts(
             """
             SELECT w.id,
                    w.performed_on,
+                   w.title,
+                   w.source,
                    COUNT(DISTINCT we.id)                                  AS exercise_count,
                    COUNT(s.id)                                            AS set_count,
                    COALESCE(SUM(s.volume_kg) FILTER (WHERE NOT s.is_warmup), 0) AS total_volume_kg
@@ -262,7 +275,7 @@ def list_workouts(
             LEFT JOIN workout_exercises we ON we.workout_id = w.id
             LEFT JOIN sets s               ON s.workout_exercise_id = we.id
             WHERE w.user_id = :user_id
-            GROUP BY w.id, w.performed_on
+            GROUP BY w.id
             ORDER BY w.performed_on DESC, w.id DESC
             LIMIT :limit OFFSET :offset;
             """

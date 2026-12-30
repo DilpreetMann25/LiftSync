@@ -4,11 +4,14 @@
 >
 > **Phases 1–6 are complete and the app is live** at https://44-215-19-13.sslip.io. Releasing is `git push` to `main`.
 >
+> **The front end was rebuilt in December 2026** around a single Today screen, with food and bodyweight logging (migration `0006`).
+>
 > **Next, in suggested order:**
-> 1. **Nutrition and bodyweight screens** — the spec's macro-to-performance feature has data, analytics and AI-coach support, but no UI to log or view it. The one visible gap between spec and app.
-> 2. **Rate-limit `/api/v1/coach/ask`** so public demo visitors can't exhaust the Gemini free quota.
-> 3. **Code-split the frontend bundle** (lazy-load Progress and Coach) to clear the 500 kB build warning.
-> 4. **README screenshots** of the dashboard and the coach.
+> 1. **Rate-limit `/api/v1/coach/ask`** so public demo visitors can't exhaust the Gemini free quota.
+> 2. **Build and test the front end in CI.** Right now a broken build is only found on the server, halfway through a deploy.
+> 3. **README screenshots** of Today, Progress and the coach.
+> 4. **Edit a logged workout.** They can be viewed and deleted, not changed.
+> 5. **Bodyweight lifts count as zero volume.** See the known issue in Phase 1.
 >
 > **Housekeeping:** check AWS *Billing → Credits* every couple of weeks · **tear down in early March 2027** using the checklist in `DEPLOYMENT.md`.
 
@@ -79,7 +82,7 @@ The load-bearing phase. A weak schema poisons everything downstream, and it's wh
 ---
 
 ## Phase 2 — Backend API
-**COMPLETE** (nutrition and bodyweight CRUD deferred — the pattern is established, and the AI coach reads that data directly)
+**COMPLETE** (nutrition and bodyweight endpoints added later, with the front-end rebuild)
 
 - FastAPI layout: routers, services, repositories
 - SQLAlchemy 2.0 models mapped to the schema
@@ -112,7 +115,7 @@ What makes this a fitness *intelligence* app rather than a form with a database.
 ---
 
 ## Phase 4 — Frontend
-**COMPLETE** — React + Vite + Tailwind v4 + Recharts
+**COMPLETE** — React + Vite + Tailwind v4. First version used Recharts; the rebuild draws its own SVG
 
 > **Worth remembering.** `useApi` guards against out-of-order responses: switch exercises quickly and two requests are in flight, and if the first resolves last it overwrites newer data with stale results. The hook tracks a request id so only the latest can set state.
 

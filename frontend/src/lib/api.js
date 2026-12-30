@@ -6,8 +6,8 @@
  * handling, error shaping, and URL construction exist once rather
  * than in twenty components that each get it slightly differently.
  *
- * Same instinct as app/analytics.py on the backend: keep the logic
- * out of the layer whose job is presentation.
+ * Same instinct as app/analytics.py on the backend: keep the logic out of
+ * the layer whose job is presentation.
  */
 
 const TOKEN_KEY = "liftsync_token";
@@ -30,6 +30,19 @@ export const tokenStore = {
   clear: () => localStorage.removeItem(TOKEN_KEY),
 };
 
+/**
+ * What to do when the server says the login is over.
+ *
+ * Clearing the token is not enough by itself: React does not know the
+ * token changed, so the app stays on screen showing errors that "Try
+ * again" can never fix. AuthContext registers a handler here that also
+ * signs the person out of the interface.
+ */
+let onSessionEnd = () => {};
+export function setSessionEndHandler(handler) {
+  onSessionEnd = handler;
+}
+
 /** An HTTP error carrying the status code, so callers can branch on it. */
 export class ApiError extends Error {
   constructor(status, message, detail) {
@@ -47,7 +60,11 @@ export class ApiError extends Error {
  * Showing that raw to a user is unacceptable, so it gets flattened.
  */
 function describeError(status, body) {
-  if (!body || !body.detail) return `Request failed (${status})`;
+  if (!body || !body.detail) {
+    return status >= 500
+      ? "LiftSync is restarting or having trouble."
+      : `That didn't work (error ${status}).`;
+  }
 
   if (typeof body.detail === "string") return body.detail;
 
@@ -60,7 +77,7 @@ function describeError(status, body) {
       .join(" · ");
   }
 
-  return `Request failed (${status})`;
+  return `That didn't work (error ${status}).`;
 }
 
 async function request(path, { method = "GET", body, form, auth = true } = {}) {
@@ -80,7 +97,14 @@ async function request(path, { method = "GET", body, form, auth = true } = {}) {
     payload = JSON.stringify(body);
   }
 
-  const response = await fetch(path, { method, headers, body: payload });
+  let response;
+  try {
+    response = await fetch(path, { method, headers, body: payload });
+  } catch {
+    // fetch only throws when no answer came back at all. The browser's own
+    // message for that is "Failed to fetch", which helps nobody.
+    throw new ApiError(0, "Can't reach LiftSync. Check your connection.");
+  }
 
   if (response.status === 204) return null;
 
@@ -100,10 +124,11 @@ async function request(path, { method = "GET", body, form, auth = true } = {}) {
   }
 
   if (!response.ok) {
-    // An expired or invalid token means the session is over. Clearing
-    // it here -- centrally -- is why no component has to think about
-    // token expiry.
-    if (response.status === 401 && auth) tokenStore.clear();
+    // Handled here, once, so no screen has to think about token expiry.
+    if (response.status === 401 && auth) {
+      tokenStore.clear();
+      onSessionEnd();
+    }
     throw new ApiError(response.status, describeError(response.status, data), data?.detail);
   }
 
@@ -144,11 +169,28 @@ export const api = {
   progression: (exerciseId, weeks = 12) =>
     request(`/api/v1/analytics/exercises/${exerciseId}/progression?weeks=${weeks}`),
 
-  muscleVolume: (weeks = 8, muscleGroup) =>
-    request(
-      `/api/v1/analytics/muscle-volume?weeks=${weeks}` +
-        (muscleGroup ? `&muscle_group=${encodeURIComponent(muscleGroup)}` : "")
-    ),
+  /** Every lift trained in the window, with a point per session. */
+  lifts: (weeks = 12) => request(`/api/v1/analytics/lifts?weeks=${weeks}`),
+
+  muscleVolume: (weeks = 1) => request(`/api/v1/analytics/muscle-volume?weeks=${weeks}`),
+
+  foods: () => request("/api/v1/foods"),
+
+  createFood: (food) => request("/api/v1/foods", { method: "POST", body: food }),
+
+  nutritionDay: (day) => request(`/api/v1/nutrition/days/${day}`),
+
+  // Logging or removing a food answers with the whole day, recalculated.
+  logFood: (entry) => request("/api/v1/nutrition/entries", { method: "POST", body: entry }),
+
+  removeFood: (id) => request(`/api/v1/nutrition/entries/${id}`, { method: "DELETE" }),
+
+  setTargets: (targets) =>
+    request("/api/v1/nutrition/targets", { method: "PUT", body: targets }),
+
+  bodyweight: (until, days = 30) => request(`/api/v1/bodyweight?until=${until}&days=${days}`),
+
+  logBodyweight: (entry) => request("/api/v1/bodyweight", { method: "PUT", body: entry }),
 
   askCoach: (question) =>
     request("/api/v1/coach/ask", { method: "POST", body: { question } }),

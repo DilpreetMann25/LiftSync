@@ -12,7 +12,7 @@ from sqlalchemy.engine import Connection
 from app import analytics
 from app.db import get_connection
 from app.dependencies import get_current_user
-from app.schemas import MuscleVolumePoint, PlateauReport, ProgressionPoint
+from app.schemas import LiftHistory, MuscleVolumePoint, PlateauReport, ProgressionPoint
 
 router = APIRouter(prefix="/api/v1/analytics", tags=["analytics"])
 
@@ -41,6 +41,16 @@ def exercise_progression(
         )
 
     return points
+
+
+@router.get("/lifts", response_model=list[LiftHistory])
+def lifts(
+    weeks: int = Query(12, ge=1, le=104),
+    conn: Connection = Depends(get_connection),
+    current_user: dict = Depends(get_current_user),
+) -> list[dict]:
+    """Every lift you trained in the window, one point per session."""
+    return analytics.lift_histories(conn, user_id=current_user["id"], weeks=weeks)
 
 
 @router.get("/plateaus", response_model=list[PlateauReport])

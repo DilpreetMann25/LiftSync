@@ -1,44 +1,58 @@
 /**
- * Authentication state, shared across the whole app.
+ * Who is signed in, shared across the whole app.
  *
- * Without context, the current user would have to be threaded through
- * every component as props -- the sidebar needs the name, the coach
- * page needs the id, and everything between them has to pass it along
- * without using it. Context lets any component ask for it directly.
+ * Without context, the current user would have to be passed as a prop
+ * through every component between here and the one that needs it.
  */
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { api, tokenStore } from "../lib/api";
+import { api, setSessionEndHandler, tokenStore } from "../lib/api";
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  // Starts true: on load there may be a stored token, and we have to
-  // ask the server whether it is still valid before deciding what to
-  // render. Without this the login screen flashes on every refresh.
-  const [loading, setLoading] = useState(true);
+  // "checking": there may be a saved token, and only the server knows if it
+  // is still good. Without this state the login screen flashes on refresh.
+  const [status, setStatus] = useState(tokenStore.get() ? "checking" : "ready");
+  const [notice, setNotice] = useState(null);
 
-  useEffect(() => {
-    const token = tokenStore.get();
-    if (!token) {
-      setLoading(false);
-      return;
-    }
-
-    // A token in localStorage proves nothing -- it may be expired, or
-    // belong to a deleted account. /me is the check.
+  const checkSession = useCallback(() => {
+    setStatus("checking");
     api
       .me()
-      .then(setUser)
-      .catch(() => tokenStore.clear())
-      .finally(() => setLoading(false));
+      .then((profile) => {
+        setUser(profile);
+        setStatus("ready");
+      })
+      .catch((err) => {
+        // Only a 401 means the login is bad. Anything else is the server or
+        // the network, and signing someone out because of a deploy would be
+        // wrong. The token is kept so "Try again" can work.
+        setStatus(err.status === 401 ? "ready" : "unreachable");
+      });
   }, []);
 
-  const login = useCallback(async (email, password) => {
+  useEffect(() => {
+    // A token in localStorage proves nothing: it may be expired, or belong
+    // to a deleted account. /me is the check.
+    if (tokenStore.get()) checkSession();
+  }, [checkSession]);
+
+  useEffect(() => {
+    setSessionEndHandler(() => {
+      setUser(null);
+      setNotice("You were signed out after a while away. Sign in to carry on.");
+    });
+  }, []);
+
+  /** `beforeOpen` runs signed in, but with the login screen still showing. */
+  const login = useCallback(async (email, password, beforeOpen) => {
     const { access_token } = await api.login(email, password);
     tokenStore.set(access_token);
     const profile = await api.me();
+    await beforeOpen?.();
+    setNotice(null);
     setUser(profile);
     return profile;
   }, []);
@@ -46,9 +60,8 @@ export function AuthProvider({ children }) {
   const register = useCallback(
     async (payload) => {
       await api.register(payload);
-      // Log in immediately after registering. Making someone type
-      // credentials again straight after choosing them is a pointless
-      // extra step.
+      // Straight in. Typing credentials again right after choosing them is
+      // a pointless extra step.
       return login(payload.email, payload.password);
     },
     [login]
@@ -63,11 +76,15 @@ export function AuthProvider({ children }) {
 
   const logout = useCallback(() => {
     tokenStore.clear();
+    sessionStorage.clear(); // the last coach answer lives there
+    setNotice(null);
     setUser(null);
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, updateProfile }}>
+    <AuthContext.Provider
+      value={{ user, status, notice, checkSession, login, register, logout, updateProfile }}
+    >
       {children}
     </AuthContext.Provider>
   );
@@ -75,9 +92,8 @@ export function AuthProvider({ children }) {
 
 export function useAuth() {
   const context = useContext(AuthContext);
-  // Fails loudly and immediately if a component is rendered outside
-  // the provider, instead of silently reading undefined and breaking
-  // somewhere less obvious.
+  // Fails loudly if a component is rendered outside the provider, instead
+  // of reading undefined and breaking somewhere less obvious.
   if (!context) throw new Error("useAuth must be used inside <AuthProvider>");
   return context;
 }
